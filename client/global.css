@@ -1,0 +1,136 @@
+/** @import must precede all other statements */
+@import url("https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap");
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  /**
+   * Tailwind CSS theme - Tus Raíces MX
+   * Modern corporate palette harmonized with the official logo:
+   * Azul Hogar Sereno (#1B4965), Rojo Territorio (#C8102E), Fondo (#F7F8FA)
+  */
+  :root {
+    --background: 220 20% 98%; /* #F7F8FA */
+    --foreground: 206 39% 10%; /* #101B24 */
+
+    --card: 0 0% 100%; /* #FFFFFF */
+    --card-foreground: 206 39% 10%;
+
+    --popover: 0 0% 100%;
+    --popover-foreground: 206 39% 10%;
+
+    --primary: 203 58% 25%; /* #1B4965 */
+    --primary-foreground: 0 0% 100%;
+
+    --secondary: 0 0% 100%;
+    --secondary-foreground: 203 58% 25%;
+
+    --muted: 220 20% 95%;
+    --muted-foreground: 207 18% 34%; /* #465664 */
+
+    --accent: 350 86% 42%; /* #C8102E Rojo Territorio */
+    --accent-foreground: 0 0% 100%;
+
+    --destructive: 0 84.2% 60.2%;
+    --destructive-foreground: 0 0% 100%;
+
+    --border: 207 18% 89%; /* #DFE5EA */
+    --input: 207 18% 89%;
+    --ring: 203 58% 25%;
+
+    --radius: 0.75rem;
+
+    --sidebar-background: 220 20% 98%;
+    --sidebar-foreground: 206 39% 10%;
+    --sidebar-primary: 203 58% 25%;
+    --sidebar-primary-foreground: 0 0% 100%;
+    --sidebar-accent: 203 58% 25%;
+    --sidebar-accent-foreground: 0 0% 100%;
+    --sidebar-border: 207 18% 89%;
+    --sidebar-ring: 203 58% 25%;
+  }
+
+  .dark {
+    --background: 203 58% 12%;
+    --foreground: 0 0% 98%;
+
+    --card: 203 58% 16%;
+    --card-foreground: 0 0% 98%;
+
+    --popover: 203 58% 16%;
+    --popover-foreground: 0 0% 98%;
+
+    --primary: 203 58% 35%;
+    --primary-foreground: 0 0% 100%;
+
+    --secondary: 0 0% 95%;
+    --secondary-foreground: 203 58% 25%;
+
+    --muted: 220 13% 25%;
+    --muted-foreground: 215 20.2% 65.1%;
+
+    --accent: 350 86% 42%;
+    --accent-foreground: 0 0% 100%;
+
+    --destructive: 0 84.2% 60.2%;
+    --destructive-foreground: 0 0% 100%;
+
+    --border: 203 58% 25%;
+    --input: 203 58% 25%;
+    --ring: 203 58% 35%;
+
+    --sidebar-background: 203 58% 12%;
+    --sidebar-foreground: 0 0% 98%;
+    --sidebar-primary: 203 58% 35%;
+    --sidebar-primary-foreground: 0 0% 100%;
+    --sidebar-accent: 203 58% 35%;
+    --sidebar-accent-foreground: 0 0% 100%;
+    --sidebar-border: 203 58% 25%;
+    --sidebar-ring: 203 58% 35%;
+  }
+
+  * {
+    @apply border-border;
+  }
+
+  html,
+  body,
+  #root {
+    max-width: 100%;
+    overflow-x: clip;
+  }
+
+  body {
+    @apply bg-background text-foreground;
+    font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  }
+
+  h1, h2, h3, h4, h5, h6 {
+    font-family: 'Outfit', sans-serif;
+    letter-spacing: -0.02em;
+    text-wrap: balance;
+  }
+
+  :where(p, li, h1, h2, h3, h4, h5, h6, td, th, a) {
+    overflow-wrap: break-word;
+    word-break: normal;
+  }
+
+  pre,
+  code {
+    overflow-x: auto;
+    white-space: pre;
+  }
+}
+
+@layer utilities {
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+  .no-scrollbar {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+}
