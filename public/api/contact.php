@@ -8,6 +8,9 @@
  * - TLS estricto (SMTPS 465 o STARTTLS 587)
  */
 
+ini_set('display_errors', '0');
+ini_set('log_errors', '1');
+
 header('Content-Type: application/json; charset=UTF-8');
 header('X-Content-Type-Options: nosniff');
 header('Cache-Control: no-store, no-cache, must-revalidate');
@@ -102,9 +105,13 @@ $message = mb_substr($message, 0, 2000);
 
 // 4. Rate Limiting atómico con flock exclusivo (máx. 5 envíos / 10 min por IP)
 $clientIp = $_SERVER['REMOTE_ADDR'] ?? 'unknown';
-$rateDir = rtrim(sys_get_temp_dir(), DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . 'trmx_ratelimit';
-if (!is_dir($rateDir)) {
-    @mkdir($rateDir, 0700, true);
+$privateTmpBase = dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'tmp';
+$rateDir = $privateTmpBase . DIRECTORY_SEPARATOR . 'trmx_ratelimit';
+if (!is_dir($rateDir) && !@mkdir($rateDir, 0700, true)) {
+    $rateDir = rtrim(sys_get_temp_dir(), DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . 'trmx_ratelimit_' . substr(hash('sha256', __DIR__), 0, 8);
+    if (!is_dir($rateDir)) {
+        @mkdir($rateDir, 0700, true);
+    }
 }
 $now = time();
 $windowSeconds = 600;
@@ -235,6 +242,7 @@ try {
         'ssl' => [
             'verify_peer' => true,
             'verify_peer_name' => true,
+            'crypto_method' => STREAM_CRYPTO_METHOD_TLSv1_2_CLIENT | STREAM_CRYPTO_METHOD_TLSv1_3_CLIENT,
         ],
     ]);
 

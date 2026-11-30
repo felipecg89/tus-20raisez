@@ -78,6 +78,36 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     };
 
     initializeAuth();
+
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((event, nextSession) => {
+      if (event === "TOKEN_REFRESHED" && nextSession) {
+        const updatedSession: AuthSession = {
+          access_token: nextSession.access_token,
+          refresh_token: nextSession.refresh_token,
+          expires_at: nextSession.expires_at,
+        };
+        setSession(updatedSession);
+        try {
+          sessionStorage.setItem("auth_session", JSON.stringify(updatedSession));
+        } catch {
+          // Ignorar si sessionStorage no está disponible
+        }
+      } else if (event === "SIGNED_OUT") {
+        setUser(null);
+        setSession(null);
+        try {
+          sessionStorage.removeItem("auth_session");
+        } catch {
+          // Ignorar
+        }
+      }
+    });
+
+    return () => {
+      subscription.unsubscribe();
+    };
   }, []);
 
   const validateSession = async (accessToken: string) => {

@@ -23,6 +23,10 @@
   RewriteEngine On
   RewriteBase /
 
+  # Asegurar paso del encabezado Authorization a PHP (Hostinger / LiteSpeed / Apache)
+  RewriteCond %{HTTP:Authorization} .
+  RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
+
   # 2. Forzar redirección HTTPS permanente en producción
   RewriteCond %{HTTPS} !=on
   RewriteCond %{HTTP_HOST} !^(localhost|127\.0\.0\.1) [NC]

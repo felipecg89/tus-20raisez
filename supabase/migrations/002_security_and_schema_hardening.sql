@@ -136,5 +136,5 @@ CREATE POLICY "Restringir eliminacion a admin"
     bucket_id = 'product-images'
     AND name ~ '^products/[a-zA-Z0-9_-]+\.(jpg|jpeg|png|webp)$'
     AND position('..' in name) = 0
-    AND (public.is_admin_or_agent() OR auth.role() = 'service_role')
+    AND (public.is_admin() OR auth.role() = 'service_role')
   );

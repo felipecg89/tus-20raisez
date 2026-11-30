@@ -172,9 +172,11 @@ export default function AdminUsers() {
         throw new Error(error.error || "Error al eliminar usuario");
       }
 
+      const result = await response.json().catch(() => ({}));
+
       toast({
         title: "Éxito",
-        description: "Usuario eliminado exitosamente",
+        description: result.message || "Usuario eliminado exitosamente",
       });
 
       setDeleteUserId(null);

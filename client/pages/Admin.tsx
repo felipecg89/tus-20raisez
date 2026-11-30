@@ -300,7 +300,7 @@ export default function Admin() {
                 </TabsContent>
 
                 <TabsContent value="content" className="mt-4">
-                  <AdminContent />
+                  <AdminContent onUpdate={fetchStats} />
                 </TabsContent>
 
                 {isAdmin && (

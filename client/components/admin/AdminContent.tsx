@@ -15,7 +15,11 @@ import { Save, Plus, X } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/contexts/AuthContext";
 
-export default function AdminContent() {
+interface AdminContentProps {
+  onUpdate?: () => void;
+}
+
+export default function AdminContent({ onUpdate }: AdminContentProps) {
   const { user } = useAuth();
   const isAdmin = user?.role === "admin";
   const [contentBlocks, setContentBlocks] = useState<ContentBlock[]>([]);
@@ -49,10 +53,15 @@ export default function AdminContent() {
 
   const handleSaveEdit = async (id: string) => {
     try {
+      const existingBlock = contentBlocks.find((b) => b.id === id);
       const response = await fetch(`/api/content/${id}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ value: editValue }),
+        body: JSON.stringify({
+          value: editValue,
+          section: existingBlock?.section,
+          key: existingBlock?.key,
+        }),
       });
 
       if (!response.ok) throw new Error("Error updating content");
@@ -60,6 +69,7 @@ export default function AdminContent() {
       toast.success("Contenido actualizado");
       setEditingId(null);
       fetchContent();
+      onUpdate?.();
     } catch (error) {
       console.error("Error:", error);
       toast.error("Error al guardar el contenido");
@@ -85,6 +95,7 @@ export default function AdminContent() {
       setNewBlock({ section: "hero", key: "", value: "" });
       setShowNewForm(false);
       fetchContent();
+      onUpdate?.();
     } catch (error) {
       console.error("Error:", error);
       toast.error("Error al crear el bloque de contenido");
@@ -104,6 +115,7 @@ export default function AdminContent() {
 
       toast.success("Bloque eliminado");
       fetchContent();
+      onUpdate?.();
     } catch (error) {
       console.error("Error:", error);
       toast.error("Error al eliminar el bloque");

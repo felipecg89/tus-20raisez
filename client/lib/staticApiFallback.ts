@@ -101,12 +101,24 @@ function mapProductPayloadToRow(body: any, isUpdate = false) {
 function detectBinarySignature(bytes: Uint8Array): { mime: string; ext: string } | null {
   if (bytes.length < 12) return null;
 
+  // JPEG (FF D8 FF)
   if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
     return { mime: "image/jpeg", ext: "jpg" };
   }
-  if (bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) {
+  // PNG firma completa de 8 bytes (89 50 4E 47 0D 0A 1A 0A)
+  if (
+    bytes[0] === 0x89 &&
+    bytes[1] === 0x50 &&
+    bytes[2] === 0x4e &&
+    bytes[3] === 0x47 &&
+    bytes[4] === 0x0d &&
+    bytes[5] === 0x0a &&
+    bytes[6] === 0x1a &&
+    bytes[7] === 0x0a
+  ) {
     return { mime: "image/png", ext: "png" };
   }
+  // WEBP (RIFF....WEBP)
   if (
     bytes[0] === 0x52 &&
     bytes[1] === 0x49 &&
@@ -118,12 +130,6 @@ function detectBinarySignature(bytes: Uint8Array): { mime: string; ext: string }
     bytes[11] === 0x50
   ) {
     return { mime: "image/webp", ext: "webp" };
-  }
-  if (bytes[4] === 0x66 && bytes[5] === 0x74 && bytes[6] === 0x79 && bytes[7] === 0x70) {
-    return { mime: "video/mp4", ext: "mp4" };
-  }
-  if (bytes[0] === 0x1a && bytes[1] === 0x45 && bytes[2] === 0xdf && bytes[3] === 0xa3) {
-    return { mime: "video/webm", ext: "webm" };
   }
 
   return null;
@@ -223,20 +229,20 @@ export async function handleStaticSupabaseApi(
   const method = (init.method || "GET").toUpperCase();
   const body = parseBody(init);
 
-  // 1. Subida y borrado de imágenes/videos en Supabase Storage
+  // 1. Subida y borrado de imágenes en Supabase Storage (solo JPG, PNG, WEBP máx. 5 MB)
   if (path === "/api/upload/image") {
     if (method === "POST") {
       const parsed = dataUrlToBlob(body.imageData || "");
       if (!parsed) {
         return jsonResponse(
-          { error: "Formato no permitido. Usa imágenes JPG, PNG, WEBP o video MP4/WEBM." },
+          { error: "Formato no permitido. Usa imágenes verificadas JPG, PNG o WEBP." },
           400
         );
       }
 
-      const maxBytes = parsed.mime.startsWith("video/") ? 50 * 1024 * 1024 : 5 * 1024 * 1024;
+      const maxBytes = 5 * 1024 * 1024;
       if (parsed.blob.size > maxBytes) {
-        return jsonResponse({ error: "El archivo excede el tamaño máximo permitido." }, 400);
+        return jsonResponse({ error: "La imagen excede el límite permitido (5 MB)." }, 400);
       }
 
       const uniqueSuffix = `${Date.now()}-${Math.random().toString(36).substring(2, 9)}`;
@@ -430,14 +436,19 @@ export async function handleStaticSupabaseApi(
     }
 
     if (method === "POST") {
-      const { data, error } = await supabase
-        .from("products")
-        .insert([mapProductPayloadToRow(body, false)])
-        .select()
-        .single();
+      try {
+        const row = mapProductPayloadToRow(body, false);
+        const { data, error } = await supabase
+          .from("products")
+          .insert([row])
+          .select()
+          .single();
 
-      if (error) return jsonResponse({ error: error.message }, 400);
-      return jsonResponse(mapProductRow(data), 201);
+        if (error) return jsonResponse({ error: error.message }, 400);
+        return jsonResponse(mapProductRow(data), 201);
+      } catch (err: any) {
+        return jsonResponse({ error: err?.message || "Datos de propiedad inválidos" }, 400);
+      }
     }
   }
 
@@ -457,15 +468,20 @@ export async function handleStaticSupabaseApi(
     }
 
     if (method === "PUT") {
-      const { data, error } = await supabase
-        .from("products")
-        .update(mapProductPayloadToRow(body, true))
-        .eq("id", productId)
-        .select()
-        .single();
+      try {
+        const row = mapProductPayloadToRow(body, true);
+        const { data, error } = await supabase
+          .from("products")
+          .update(row)
+          .eq("id", productId)
+          .select()
+          .single();
 
-      if (error) return jsonResponse({ error: error.message }, 400);
-      return jsonResponse(mapProductRow(data));
+        if (error) return jsonResponse({ error: error.message }, 400);
+        return jsonResponse(mapProductRow(data));
+      } catch (err: any) {
+        return jsonResponse({ error: err?.message || "Datos de propiedad inválidos" }, 400);
+      }
     }
 
     if (method === "DELETE") {
@@ -623,7 +639,15 @@ export async function handleStaticSupabaseApi(
     }
 
     if (method === "POST") {
-      const { section, key, value } = body;
+      const section = String(body.section || "").trim().slice(0, 64);
+      const key = String(body.key || "").trim().slice(0, 64);
+      const value = body.value;
+      if (!section || !key || value === undefined || value === null) {
+        return jsonResponse({ error: "Sección, clave y valor son requeridos" }, 400);
+      }
+      if (JSON.stringify(value).length > 20_000) {
+        return jsonResponse({ error: "El contenido excede el límite permitido" }, 400);
+      }
       const id = `${section}-${key}`;
       const { data, error } = await supabase
         .from("site_content")
@@ -640,20 +664,35 @@ export async function handleStaticSupabaseApi(
 
   const singleContentMatch = path.match(/^\/api\/content\/([^/]+)$/);
   if (singleContentMatch) {
-    const id = singleContentMatch[1];
+    const id = singleContentMatch[1].slice(0, 128);
     if (method === "PUT") {
-      const { value, section, key } = body;
-      const { data, error } = await supabase
-        .from("site_content")
-        .upsert({
-          id,
-          section: section || "general",
-          key: key || id,
-          value,
-          updated_at: new Date().toISOString(),
-        })
-        .select()
-        .single();
+      const value = body.value;
+      if (value === undefined || value === null || JSON.stringify(value).length > 20_000) {
+        return jsonResponse({ error: "Contenido inválido o excede el límite permitido" }, 400);
+      }
+      const hasSectionAndKey = Boolean(body.section && body.key);
+      const query = hasSectionAndKey
+        ? supabase
+            .from("site_content")
+            .upsert({
+              id,
+              section: String(body.section).trim().slice(0, 64),
+              key: String(body.key).trim().slice(0, 64),
+              value,
+              updated_at: new Date().toISOString(),
+            })
+            .select()
+            .single()
+        : supabase
+            .from("site_content")
+            .update({
+              value,
+              updated_at: new Date().toISOString(),
+            })
+            .eq("id", id)
+            .select()
+            .single();
+      const { data, error } = await query;
       if (error) return jsonResponse({ error: error.message }, 400);
       return jsonResponse({
         id: data.id,
@@ -684,7 +723,7 @@ export async function handleStaticSupabaseApi(
       if (category && category !== "all") query = query.eq("category", category);
       if (enforcePublished) query = query.eq("published", true);
       const { data, error } = await query;
-      if (!error && Array.isArray(data) && data.length > 0) {
+      if (!error && Array.isArray(data) && (data.length > 0 || !enforcePublished)) {
         return jsonResponse(
           data.map((item: any) => ({
             id: item.id,
@@ -699,9 +738,10 @@ export async function handleStaticSupabaseApi(
           }))
         );
       }
-      const fallbackArticles = enforcePublished
-        ? DEFAULT_LEGAL_ARTICLES.filter((a) => a.published)
-        : DEFAULT_LEGAL_ARTICLES;
+      if (error && !enforcePublished) {
+        return jsonResponse({ error: error.message }, 400);
+      }
+      const fallbackArticles = DEFAULT_LEGAL_ARTICLES.filter((a) => a.published);
       return jsonResponse(
         category && category !== "all"
           ? fallbackArticles.filter((a) => a.category === category)
@@ -710,18 +750,29 @@ export async function handleStaticSupabaseApi(
     }
 
     if (method === "POST") {
-      const { title, category, summary, content, importantNotice, published, order } = body;
+      const validCategories = new Set(["ley", "imss", "infonavit", "notarial", "general"]);
+      const title = String(body.title || "").trim().slice(0, 200);
+      const category = String(body.category || "").trim();
+      const summary = String(body.summary || "").trim().slice(0, 1000);
+      const content = String(body.content || "").trim().slice(0, 25_000);
+      const importantNotice = body.importantNotice
+        ? String(body.importantNotice).trim().slice(0, 1000)
+        : null;
+      if (!title || !content || !validCategories.has(category)) {
+        return jsonResponse({ error: "Título, categoría válida y contenido son requeridos" }, 400);
+      }
+      const { published, order } = body;
       const { data, error } = await supabase
         .from("legal_articles")
         .insert([
           {
             title,
             category,
-            summary: summary || "",
+            summary,
             content,
-            important_notice: importantNotice || null,
-            published: published !== undefined ? published : true,
-            display_order: order ? Number(order) : 0,
+            important_notice: importantNotice,
+            published: published !== undefined ? Boolean(published) : true,
+            display_order: order ? Math.max(0, Number(order)) : 0,
           },
         ])
         .select()
@@ -748,19 +799,30 @@ export async function handleStaticSupabaseApi(
   if (singleLegalMatch) {
     const id = singleLegalMatch[1];
     if (method === "PUT") {
-      const { title, category, summary, content, importantNotice, published, order } = body;
+      const validCategories = new Set(["ley", "imss", "infonavit", "notarial", "general"]);
+      const updatePayload: Record<string, any> = {
+        updated_at: new Date().toISOString(),
+      };
+      if (body.title !== undefined) updatePayload.title = String(body.title).trim().slice(0, 200);
+      if (body.category !== undefined) {
+        if (!validCategories.has(String(body.category))) {
+          return jsonResponse({ error: "Categoría inválida" }, 400);
+        }
+        updatePayload.category = String(body.category);
+      }
+      if (body.summary !== undefined) updatePayload.summary = String(body.summary).trim().slice(0, 1000);
+      if (body.content !== undefined) updatePayload.content = String(body.content).trim().slice(0, 25_000);
+      if (body.importantNotice !== undefined) {
+        updatePayload.important_notice = body.importantNotice
+          ? String(body.importantNotice).trim().slice(0, 1000)
+          : null;
+      }
+      if (body.published !== undefined) updatePayload.published = Boolean(body.published);
+      if (body.order !== undefined) updatePayload.display_order = Math.max(0, Number(body.order));
+
       const { data, error } = await supabase
         .from("legal_articles")
-        .update({
-          title,
-          category,
-          summary,
-          content,
-          important_notice: importantNotice,
-          published,
-          display_order: order !== undefined ? Number(order) : undefined,
-          updated_at: new Date().toISOString(),
-        })
+        .update(updatePayload)
         .eq("id", id)
         .select()
         .single();
@@ -795,12 +857,32 @@ export async function handleStaticSupabaseApi(
       return jsonResponse(data || []);
     }
     if (method === "POST") {
+      const { data: sessionData } = await supabase.auth.getSession();
+      const accessToken = sessionData.session?.access_token;
+      if (!accessToken) {
+        return jsonResponse({ error: "Sesión expirada. Inicia sesión nuevamente." }, 401);
+      }
+      try {
+        const phpRes = await fetch("/api/users.php", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${accessToken}`,
+          },
+          body: JSON.stringify(body),
+        });
+        const ct = phpRes.headers.get("content-type") || "";
+        if (ct.includes("application/json")) {
+          return phpRes;
+        }
+      } catch {
+        // Fallback si el hosting no soporta PHP
+      }
       return jsonResponse(
         {
-          error:
-            "Por seguridad, el alta de nuevas cuentas debe hacerse desde el entorno local o el panel de Supabase Auth.",
+          error: "Servicio de gestión de usuarios temporalmente no disponible.",
         },
-        403
+        503
       );
     }
   }
@@ -809,6 +891,13 @@ export async function handleStaticSupabaseApi(
   if (singleUserMatch) {
     const id = singleUserMatch[1];
     if (method === "PUT") {
+      const { data: authData } = await supabase.auth.getUser();
+      if (authData?.user?.id === id && body.role !== "admin") {
+        return jsonResponse(
+          { error: "Por seguridad no puedes degradar tu propio rol de administrador." },
+          400
+        );
+      }
       const { data, error } = await supabase
         .from("user_profiles")
         .update({ role: body.role, updated_at: new Date().toISOString() })
@@ -826,9 +915,34 @@ export async function handleStaticSupabaseApi(
           400
         );
       }
+
+      const { data: sessionData } = await supabase.auth.getSession();
+      const accessToken = sessionData.session?.access_token;
+      if (accessToken) {
+        try {
+          const phpRes = await fetch("/api/users.php", {
+            method: "DELETE",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${accessToken}`,
+            },
+            body: JSON.stringify({ id }),
+          });
+          const ct = phpRes.headers.get("content-type") || "";
+          if (ct.includes("application/json")) {
+            return phpRes;
+          }
+        } catch {
+          // Continuar al fallback de perfil si PHP no está disponible
+        }
+      }
+
       const { error } = await supabase.from("user_profiles").delete().eq("id", id);
       if (error) return jsonResponse({ error: error.message }, 400);
-      return jsonResponse({ message: "Perfil eliminado" });
+      return jsonResponse({
+        message:
+          "Perfil revocado del panel. Para eliminar por completo las credenciales, borra también la cuenta en Supabase Dashboard → Authentication → Users.",
+      });
     }
   }
 
