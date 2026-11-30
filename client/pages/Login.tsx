@@ -45,19 +45,21 @@ export default function Login() {
     try {
       await signIn(cleanEmail, password);
       const fromPath = (location.state as { from?: { pathname?: string } } | null)?.from?.pathname;
-      const destination =
-        fromPath && fromPath.startsWith(PRIVATE_ROUTES.admin)
-          ? fromPath
-          : PRIVATE_ROUTES.admin;
+      const isSafeAdminDest =
+        typeof fromPath === "string" &&
+        !fromPath.includes("//") &&
+        !fromPath.includes("\\") &&
+        !fromPath.includes(":") &&
+        (fromPath === PRIVATE_ROUTES.admin || fromPath.startsWith(`${PRIVATE_ROUTES.admin}/`));
+      const destination = isSafeAdminDest ? fromPath : PRIVATE_ROUTES.admin;
       navigate(destination, { replace: true });
     } catch (err) {
-      let rawMsg = err instanceof Error ? err.message : "Error de autenticación";
-      if (rawMsg.toLowerCase().includes("invalid login credentials")) {
-        rawMsg = "Credenciales inválidas. Verifica tu correo y contraseña.";
-      } else if (rawMsg.toLowerCase().includes("email not confirmed")) {
-        rawMsg = "El correo electrónico aún no ha sido confirmado.";
+      const rawMsg = err instanceof Error ? err.message : "";
+      if (rawMsg.includes("personal autorizado")) {
+        setError(rawMsg);
+      } else {
+        setError("Credenciales inválidas. Verifica tu correo y contraseña.");
       }
-      setError(rawMsg);
     } finally {
       setLoading(false);
     }

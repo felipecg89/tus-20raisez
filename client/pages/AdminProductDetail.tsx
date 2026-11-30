@@ -159,20 +159,19 @@ export default function AdminProductDetail() {
       return;
     }
 
-    if (file.size > 5 * 1024 * 1024) {
-      toast.error("La imagen debe ser menor a 5MB");
+    if (file.size > 20 * 1024 * 1024) {
+      toast.error("La imagen original debe ser menor a 20MB");
       return;
     }
 
     try {
       setUploading(true);
       const url = await uploadProductImage(file);
-      setFormData({ ...formData, image: url });
+      setFormData((prev) => ({ ...prev, image: url }));
       setImagePreview(url);
       toast.success("Imagen subida correctamente");
     } catch (error) {
-      console.error("Error uploading image:", error);
-      toast.error("Error al subir la imagen");
+      toast.error(error instanceof Error ? error.message : "Error al subir la imagen");
     } finally {
       setUploading(false);
     }
@@ -223,8 +222,8 @@ export default function AdminProductDetail() {
           .map((f) => f.trim())
           .filter((f) => f),
         bedrooms: formData.bedrooms ? parseInt(formData.bedrooms, 10) : 0,
-        bathrooms: formData.bathrooms ? parseInt(formData.bathrooms, 10) : 0,
-        area: formData.area ? parseInt(formData.area, 10) : 0,
+        bathrooms: formData.bathrooms ? parseFloat(formData.bathrooms) : 0,
+        area: formData.area ? parseFloat(formData.area) : 0,
         floors: formData.floors ? parseInt(formData.floors, 10) : 0,
         isCommercial: formData.isCommercial,
       };

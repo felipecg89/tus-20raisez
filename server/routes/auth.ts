@@ -1,6 +1,6 @@
 import { RequestHandler } from "express";
 import { z } from "zod";
-import { supabaseAdmin, supabase } from "../lib/supabase";
+import { supabaseAdmin, createEphemeralSupabaseClient } from "../lib/supabase";
 
 const loginSchema = z
   .object({
@@ -20,7 +20,8 @@ export const login: RequestHandler = async (req, res) => {
 
     const { email, password } = parsed.data;
 
-    const { data, error } = await supabase.auth.signInWithPassword({
+    const authClient = createEphemeralSupabaseClient();
+    const { data, error } = await authClient.auth.signInWithPassword({
       email,
       password,
     });
@@ -39,7 +40,7 @@ export const login: RequestHandler = async (req, res) => {
 
     const role = profileData?.role;
     if (profileError || !role || (role !== "admin" && role !== "agente")) {
-      await supabase.auth.signOut().catch(() => {});
+      await supabaseAdmin.auth.admin.signOut(data.session.access_token).catch(() => {});
       return res.status(403).json({
         error: "Acceso restringido únicamente a personal autorizado.",
       });

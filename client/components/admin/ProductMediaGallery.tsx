@@ -44,8 +44,8 @@ export default function ProductMediaGallery({
       return;
     }
 
-    if (file.size > 5 * 1024 * 1024) {
-      toast.error("La imagen debe ser menor a 5MB");
+    if (file.size > 20 * 1024 * 1024) {
+      toast.error("La imagen original debe ser menor a 20MB");
       return;
     }
 
@@ -80,6 +80,7 @@ export default function ProductMediaGallery({
       });
 
       let savedItems = result.successful;
+      let persistFailed = false;
       if (productId && productId !== "new" && result.successful.length > 0) {
         try {
           const persisted = await bulkAddProductMediaToAPI(productId, result.successful);
@@ -87,13 +88,16 @@ export default function ProductMediaGallery({
             savedItems = persisted;
           }
         } catch {
+          persistFailed = true;
           toast.error("Las fotos se subieron pero no pudieron registrarse en la base de datos");
         }
       }
 
-      savedItems.forEach((media) => {
-        onMediaAdded(media);
-      });
+      if (!persistFailed) {
+        savedItems.forEach((media) => {
+          onMediaAdded(media);
+        });
+      }
 
       if (result.failed.length > 0) {
         setUploadErrors(

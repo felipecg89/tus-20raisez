@@ -28,27 +28,37 @@ export default function AdminProducts({ onUpdate: _onUpdate }: AdminProductsProp
   const [currentPage, setCurrentPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [searchTerm, setSearchTerm] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("");
   const [viewMode, setViewMode] = useState<"cards" | "table">("cards");
 
   useEffect(() => {
-    fetchProducts();
-  }, [currentPage, searchTerm, categoryFilter]);
+    const timer = setTimeout(() => {
+      setDebouncedSearch(searchTerm);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [searchTerm]);
 
-  const fetchProducts = async () => {
+  useEffect(() => {
+    const controller = new AbortController();
+    fetchProducts(controller.signal);
+    return () => controller.abort();
+  }, [currentPage, debouncedSearch, categoryFilter]);
+
+  const fetchProducts = async (signal?: AbortSignal) => {
     try {
       setLoading(true);
       const params = new URLSearchParams();
       params.append("page", currentPage.toString());
       params.append("limit", "20");
-      if (searchTerm) {
-        params.append("search", searchTerm);
+      if (debouncedSearch) {
+        params.append("search", debouncedSearch);
       }
       if (categoryFilter) {
         params.append("category", categoryFilter);
       }
 
-      const response = await fetch(`/api/products?${params}`);
+      const response = await fetch(`/api/products?${params}`, { signal });
       const contentType = response.headers.get("content-type") || "";
       if (response.ok && contentType.includes("application/json")) {
         const result = await response.json();
@@ -88,20 +98,19 @@ export default function AdminProducts({ onUpdate: _onUpdate }: AdminProductsProp
           );
         }
       }
-    } catch {
+    } catch (err: any) {
+      if (err?.name === "AbortError") return;
       toast.error("Error al cargar productos");
     } finally {
-      setLoading(false);
+      if (!signal?.aborted) {
+        setLoading(false);
+      }
     }
   };
 
   const handleViewProduct = (product: Product) => {
     navigate(PRIVATE_ROUTES.adminProductDetail(product.id));
   };
-
-  if (loading) {
-    return <div className="text-slate-400 py-6">Cargando productos...</div>;
-  }
 
   return (
     <div className="space-y-4">

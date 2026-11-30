@@ -120,20 +120,15 @@ export const deleteUser: RequestHandler = async (req: any, res) => {
       });
     }
 
-    const { error: profileError } = await supabaseAdmin
+    const { error: authError } = await supabaseAdmin.auth.admin.deleteUser(parsedId.data);
+    if (authError) {
+      return res.status(400).json({ error: "No se pudo eliminar el usuario en Supabase Auth" });
+    }
+
+    await supabaseAdmin
       .from("user_profiles")
       .delete()
       .eq("id", parsedId.data);
-
-    if (profileError) {
-      return res.status(400).json({ error: "No se pudo eliminar el usuario" });
-    }
-
-    try {
-      await supabaseAdmin.auth.admin.deleteUser(parsedId.data);
-    } catch {
-      // Ya eliminado por cascada
-    }
 
     res.json({ message: "Usuario eliminado exitosamente" });
   } catch {

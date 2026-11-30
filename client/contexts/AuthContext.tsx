@@ -55,17 +55,25 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         const savedSession = sessionStorage.getItem("auth_session");
         if (savedSession) {
           try {
-            const parsedSession: AuthSession = JSON.parse(savedSession);
-            if (parsedSession.access_token && parsedSession.refresh_token) {
-              await supabase.auth
+            let activeSession: AuthSession = JSON.parse(savedSession);
+            if (activeSession.access_token && activeSession.refresh_token) {
+              const { data: refreshed } = await supabase.auth
                 .setSession({
-                  access_token: parsedSession.access_token,
-                  refresh_token: parsedSession.refresh_token,
+                  access_token: activeSession.access_token,
+                  refresh_token: activeSession.refresh_token,
                 })
-                .catch(() => {});
+                .catch(() => ({ data: { session: null } }));
+              if (refreshed?.session?.access_token) {
+                activeSession = {
+                  access_token: refreshed.session.access_token,
+                  refresh_token: refreshed.session.refresh_token,
+                  expires_at: refreshed.session.expires_at,
+                };
+                sessionStorage.setItem("auth_session", JSON.stringify(activeSession));
+              }
             }
-            setSession(parsedSession);
-            await validateSession(parsedSession.access_token);
+            setSession(activeSession);
+            await validateSession(activeSession.access_token);
           } catch {
             sessionStorage.removeItem("auth_session");
           }
@@ -119,10 +127,26 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       });
 
       const contentType = response.headers.get("content-type") || "";
-      if (response.ok && contentType.includes("application/json")) {
-        const data = await response.json();
-        setUser(data.user);
-        return;
+      if (contentType.includes("application/json")) {
+        if (response.ok) {
+          const data = await response.json();
+          if (data.user?.role !== "admin" && data.user?.role !== "agente") {
+            await supabase.auth.signOut().catch(() => {});
+            setUser(null);
+            setSession(null);
+            sessionStorage.removeItem("auth_session");
+            return;
+          }
+          setUser(data.user);
+          return;
+        }
+        if (response.status === 401 || response.status === 403) {
+          await supabase.auth.signOut().catch(() => {});
+          setUser(null);
+          setSession(null);
+          sessionStorage.removeItem("auth_session");
+          return;
+        }
       }
     } catch {
       // Backend no disponible (hosting estático)

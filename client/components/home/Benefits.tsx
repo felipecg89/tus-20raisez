@@ -47,20 +47,20 @@ export const Benefits = () => {
       avatar: "/images/cliente-feliz-llaves.jpg",
     },
     {
-      service: language === "es" ? "⚖️ Poder Notarial y Escritura" : "⚖️ Notary Deed & Power",
+      service: language === "es" ? "💼 Pensión IMSS Modalidad 40" : "💼 IMSS Mod 40 Pension",
       text: t.testimonials.testimonial2.text,
       name: t.testimonials.testimonial2.name,
       location: t.testimonials.testimonial2.location,
       rating: 5,
-      avatar: "/images/abogada-notaria.jpg",
+      avatar: "/images/vida-mexico-patio.jpg",
     },
     {
-      service: language === "es" ? "💼 Pensión IMSS Modalidad 40" : "💼 IMSS Mod 40 Pension",
+      service: language === "es" ? "⚖️ Poder Notarial y Escritura" : "⚖️ Notary Deed & Power",
       text: t.testimonials.testimonial3.text,
       name: t.testimonials.testimonial3.name,
       location: t.testimonials.testimonial3.location,
       rating: 5,
-      avatar: "/images/vida-mexico-patio.jpg",
+      avatar: "/images/abogada-notaria.jpg",
     },
   ];
 

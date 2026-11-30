@@ -164,7 +164,7 @@ export default function Landing() {
     e.preventDefault();
     setSubmitError("");
 
-    if (formData._honeypot || Date.now() - formLoadedAt.current < 800) {
+    if (formData._honeypot) {
       setSubmitted(true);
       return;
     }

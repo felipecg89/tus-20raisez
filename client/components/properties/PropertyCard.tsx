@@ -16,6 +16,7 @@ interface PropertyCardProps {
   description: string;
   image?: string;
   type: string;
+  category?: string;
   capacity?: number;
   rentalPeriod?: string;
 }
@@ -31,6 +32,7 @@ export const PropertyCard = ({
   description,
   image,
   type,
+  category,
   capacity,
   rentalPeriod,
 }: PropertyCardProps) => {
@@ -62,25 +64,39 @@ export const PropertyCard = ({
     navigate(`/casas/${id}`);
   };
 
-  const handleWhatsApp = () => {
-    const text =
-      language === "es"
-        ? `Hola, vivo en EE.UU. y me interesa la propiedad "${title}" en ${location} (Precio: ${formatPrice(price)}). ¿Tienen opciones de compra o financiamiento para paisanos?`
-        : `Hello, I live in the US and I'm interested in the property "${title}" in ${location} (${formatPrice(price)}). Do you offer payment or financing options for US buyers?`;
-    window.open(getWhatsAppUrl(text), "_blank");
-  };
+  const fallbackImage =
+    type === "terreno"
+      ? "/images/terreno-residencial-mexico.jpg"
+      : "/images/casa-mexico-fachada.jpg";
+
+  const priceSuffix =
+    rentalPeriod === "evento"
+      ? language === "es"
+        ? "/ Evento"
+        : "/ Event"
+      : category === "renta" && rentalPeriod === "mensual"
+        ? language === "es"
+          ? "/ mes"
+          : "/ mo"
+        : category === "renta" && rentalPeriod === "dia"
+          ? language === "es"
+            ? "/ día"
+            : "/ day"
+          : "";
 
   return (
     <div className="bg-white border border-border shadow-md hover:shadow-lg transition-all duration-300 overflow-hidden group rounded-2xl">
       {/* Image - Full Width on Mobile */}
       <div className="relative h-52 sm:h-56 md:h-64 overflow-hidden bg-slate-100 flex items-center justify-center">
         <img
-          src={
-            image ||
-            (type === "terreno"
-              ? "/images/terreno-residencial-mexico.jpg"
-              : "/images/casa-mexico-fachada.jpg")
-          }
+          src={image || fallbackImage}
+          onError={(e) => {
+            const img = e.currentTarget;
+            if (!img.dataset.fallbackApplied) {
+              img.dataset.fallbackApplied = "1";
+              img.src = fallbackImage;
+            }
+          }}
           alt={title}
           className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
           loading="lazy"
@@ -99,12 +115,7 @@ export const PropertyCard = ({
           )}
         </div>
         <div className="absolute bottom-3 right-3 bg-[#1B4965]/95 backdrop-blur-xs text-white px-2.5 py-1 md:px-3.5 md:py-1.5 rounded-lg font-bold text-xs sm:text-sm md:text-base shadow-md max-w-[calc(100%-1.5rem)] truncate">
-          {formatPrice(price)}{" "}
-          {rentalPeriod === "evento"
-            ? language === "es"
-              ? "/ Evento"
-              : "/ Event"
-            : ""}
+          {formatPrice(price)} {priceSuffix}
         </div>
       </div>
 

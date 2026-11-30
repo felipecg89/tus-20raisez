@@ -62,16 +62,19 @@ export default function Casas() {
   }, [searchParams]);
 
   useEffect(() => {
+    setCurrentPage(1);
+  }, [filterType, filterCategory, filterState]);
+
+  useEffect(() => {
+    const controller = new AbortController();
     const fetchProducts = async () => {
       try {
+        setLoading(true);
         const params = new URLSearchParams();
         params.append("page", currentPage.toString());
-        params.append("limit", "50");
-        if (filterType !== "all") {
-          params.append("type", filterType);
-        }
+        params.append("limit", "100");
 
-        const response = await fetch(`/api/products?${params}`);
+        const response = await fetch(`/api/products?${params}`, { signal: controller.signal });
         const contentType = response.headers.get("content-type") || "";
         if (!response.ok || !contentType.includes("application/json")) {
           setSupabaseProperties([]);
@@ -79,61 +82,47 @@ export default function Casas() {
         }
 
         const result = await response.json();
+        const rawList: Product[] = Array.isArray(result?.data)
+          ? result.data
+          : Array.isArray(result)
+            ? result
+            : [];
 
-        if (result && Array.isArray(result.data)) {
-          const convertedProperties: Property[] = result.data.map((product: Product) => ({
-            id: String(product.id),
-            title: product.name,
-            price: product.price,
-            location: product.city ? `${product.city}, ${product.state || ""}` : product.state || "México",
-            bedrooms: product.bedrooms || 0,
-            bathrooms: product.bathrooms || 0,
-            area: product.area || 0,
-            description: product.description,
-            type: product.type as any,
-            category: product.category,
-            capacity: product.capacity,
-            rentalPeriod: product.rentalPeriod,
-            state: product.state || product.city || "",
-            image: product.image,
-          }));
+        const convertedProperties: Property[] = rawList.map((product: Product) => ({
+          id: String(product.id),
+          title: product.name || "",
+          price: Number(product.price || 0),
+          location: product.city ? `${product.city}, ${product.state || ""}` : product.state || "México",
+          bedrooms: product.bedrooms || 0,
+          bathrooms: product.bathrooms || 0,
+          area: product.area || 0,
+          description: product.description || "",
+          type: product.type as any,
+          category: product.category,
+          capacity: product.capacity,
+          rentalPeriod: product.rentalPeriod,
+          state: product.state || product.city || "",
+          image: product.image || "",
+        }));
 
-          setSupabaseProperties(convertedProperties);
-          if (result.pagination?.totalPages) {
-            setTotalPages(result.pagination.totalPages);
-          }
-        } else if (Array.isArray(result)) {
-          const convertedProperties: Property[] = result.map((product: Product) => ({
-            id: String(product.id),
-            title: product.name,
-            price: product.price,
-            location: product.city ? `${product.city}, ${product.state || ""}` : product.state || "México",
-            bedrooms: product.bedrooms || 0,
-            bathrooms: product.bathrooms || 0,
-            area: product.area || 0,
-            description: product.description,
-            type: product.type as any,
-            category: product.category,
-            capacity: product.capacity,
-            rentalPeriod: product.rentalPeriod,
-            state: product.state || product.city || "",
-            image: product.image,
-          }));
-
-          setSupabaseProperties(convertedProperties);
-        } else {
-          setSupabaseProperties([]);
+        setSupabaseProperties(convertedProperties);
+        if (result?.pagination?.totalPages) {
+          setTotalPages(result.pagination.totalPages);
         }
-      } catch (error) {
+      } catch (error: any) {
+        if (error?.name === "AbortError") return;
         console.warn("Unable to fetch live products, using verified catalog:", error);
         setSupabaseProperties([]);
       } finally {
-        setLoading(false);
+        if (!controller.signal.aborted) {
+          setLoading(false);
+        }
       }
     };
 
     fetchProducts();
-  }, [currentPage, filterType]);
+    return () => controller.abort();
+  }, [currentPage]);
 
   const allProperties = supabaseProperties;
   const states = useMemo(() => ["all", ...new Set(allProperties.map((p) => p.state).filter(Boolean))], [allProperties]);
@@ -144,10 +133,10 @@ export default function Casas() {
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase().trim();
         const matchesText =
-          property.title.toLowerCase().includes(q) ||
-          property.description.toLowerCase().includes(q) ||
-          property.location.toLowerCase().includes(q) ||
-          property.state.toLowerCase().includes(q);
+          (property.title || "").toLowerCase().includes(q) ||
+          (property.description || "").toLowerCase().includes(q) ||
+          (property.location || "").toLowerCase().includes(q) ||
+          (property.state || "").toLowerCase().includes(q);
         if (!matchesText) return false;
       }
 

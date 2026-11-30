@@ -9,6 +9,13 @@ const port = process.env.PORT || 3000;
 const __dirname = import.meta.dirname;
 const distPath = path.join(__dirname, "../spa");
 
+app.use((req, res, next) => {
+  if (/\.php$/i.test(req.path)) {
+    return res.status(404).json({ error: "Not found" });
+  }
+  next();
+});
+
 app.use(express.static(distPath, { dotfiles: "deny", index: false }));
 
 // Express 5 requiere parámetro nombrado en comodines de ruta

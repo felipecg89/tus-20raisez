@@ -10,9 +10,15 @@ async function compressImage(file: File): Promise<string> {
         let width = img.width;
         let height = img.height;
 
-        if (width > 2048) {
-          height = Math.round((height * 2048) / width);
-          width = 2048;
+        const maxDimension = 2048;
+        if (width > maxDimension || height > maxDimension) {
+          if (width >= height) {
+            height = Math.round((height * maxDimension) / width);
+            width = maxDimension;
+          } else {
+            width = Math.round((width * maxDimension) / height);
+            height = maxDimension;
+          }
         }
 
         canvas.width = width;

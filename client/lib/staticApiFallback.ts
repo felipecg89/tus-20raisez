@@ -307,6 +307,12 @@ export async function handleStaticSupabaseApi(
 
   if (path === "/api/products/media" && method === "POST") {
     const { productId, mediaType, mediaUrl, storagePath } = body;
+    if (!mediaUrl || !isSafeAssetUrl(mediaUrl)) {
+      return jsonResponse({ error: "URL de imagen no permitida" }, 400);
+    }
+    if (mediaType && mediaType !== "image") {
+      return jsonResponse({ error: "Solo se permiten imágenes verificadas" }, 400);
+    }
     const { data: existing } = await supabase
       .from("product_media")
       .select("display_order")
@@ -537,15 +543,19 @@ export async function handleStaticSupabaseApi(
         return jsonResponse({ id: "ok", message: "Mensaje recibido", emailSent: true }, 201);
       }
       const { name, whatsapp, email, city, message } = body;
-      if (!name || !whatsapp || !email || !city) {
-        return jsonResponse({ error: "Campos requeridos faltantes" }, 400);
+      const cleanName = String(name || "").trim().slice(0, 100);
+      const cleanWhatsapp = String(whatsapp || "").trim().slice(0, 30);
+      const cleanEmail = String(email || "").trim().toLowerCase().slice(0, 100);
+      const cleanCity = String(city || "").trim().slice(0, 100);
+      if (cleanName.length < 2 || cleanWhatsapp.length < 7 || cleanCity.length < 2 || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(cleanEmail)) {
+        return jsonResponse({ error: "Verifica que nombre, WhatsApp, correo y ciudad sean válidos" }, 400);
       }
 
       const cleanPayload = {
-        name: String(name).trim().slice(0, 100),
-        whatsapp: String(whatsapp).trim().slice(0, 30),
-        email: String(email).trim().toLowerCase().slice(0, 100),
-        city: String(city).trim().slice(0, 100),
+        name: cleanName,
+        whatsapp: cleanWhatsapp,
+        email: cleanEmail,
+        city: cleanCity,
         message: typeof message === "string" ? message.trim().slice(0, 2000) : "",
       };
 

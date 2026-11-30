@@ -50,6 +50,7 @@ export default function AdminMessages({ onUpdate }: AdminMessagesProps) {
       if (!response.ok) throw new Error("Error marking message as read");
 
       toast.success("Mensaje marcado como leído");
+      setSelectedMessage((prev) => (prev && prev.id === id ? { ...prev, read: true } : prev));
       fetchMessages();
       onUpdate();
     } catch (error) {

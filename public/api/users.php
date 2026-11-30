@@ -85,6 +85,19 @@ if (!is_dir($rateDir) && !@mkdir($rateDir, 0700, true)) {
 $now = time();
 $windowSeconds = 300;
 $maxRequests = 20;
+
+if (mt_rand(1, 50) === 1 && ($dh = @opendir($rateDir))) {
+    while (($entry = readdir($dh)) !== false) {
+        if (substr($entry, -5) === '.json') {
+            $full = $rateDir . DIRECTORY_SEPARATOR . $entry;
+            if (@filemtime($full) < ($now - $windowSeconds)) {
+                @unlink($full);
+            }
+        }
+    }
+    closedir($dh);
+}
+
 $rateFile = $rateDir . DIRECTORY_SEPARATOR . hash('sha256', $clientIp) . '.json';
 $fp = @fopen($rateFile, 'c+');
 if ($fp !== false) {
@@ -293,7 +306,7 @@ if ($method === 'POST') {
         'email' => $email,
         'password' => $password,
         'email_confirm' => true,
-        'user_metadata' => ['role' => $role],
+        'app_metadata' => ['role' => $role],
     ]);
 
     if ($createRes['status'] < 200 || $createRes['status'] >= 300 || empty($createRes['data']['id'])) {

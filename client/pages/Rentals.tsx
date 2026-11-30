@@ -263,9 +263,10 @@ export default function Rentals() {
                         max="5000"
                         step="100"
                         value={priceRange[0]}
-                        onChange={(e) =>
-                          setPriceRange([Number(e.target.value), priceRange[1]])
-                        }
+                        onChange={(e) => {
+                          const nextMin = Number(e.target.value);
+                          setPriceRange([nextMin, Math.max(nextMin, priceRange[1])]);
+                        }}
                         className="w-full h-6"
                       />
                     </div>
@@ -280,9 +281,10 @@ export default function Rentals() {
                         max="5000"
                         step="100"
                         value={priceRange[1]}
-                        onChange={(e) =>
-                          setPriceRange([priceRange[0], Number(e.target.value)])
-                        }
+                        onChange={(e) => {
+                          const nextMax = Number(e.target.value);
+                          setPriceRange([Math.min(priceRange[0], nextMax), nextMax]);
+                        }}
                         className="w-full h-6"
                       />
                     </div>

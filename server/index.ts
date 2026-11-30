@@ -139,7 +139,7 @@ export function createServer() {
   app.delete(
     "/api/upload/image",
     requireAuth,
-    requireAdminOrAgent,
+    requireAdmin,
     uploadRateLimiter,
     deleteImage
   );

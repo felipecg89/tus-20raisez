@@ -1,3 +1,5 @@
+import { PRIVATE_ROUTES } from "@/lib/routes";
+
 export const HUBSPOT_PORTAL_ID =
   (import.meta.env.VITE_HUBSPOT_PORTAL_ID as string | undefined)?.trim() || "50812699";
 
@@ -89,7 +91,25 @@ export async function submitToHubSpotForm(
 }
 
 export function initializeHubSpot(): void {
-  // Inicialización silenciosa sin exponer datos ni IDs en consola de producción
+  if (typeof window === "undefined" || typeof document === "undefined") return;
+  const pathname = window.location.pathname || "/";
+  const isPrivateRoute =
+    pathname === PRIVATE_ROUTES.login ||
+    pathname.startsWith(`${PRIVATE_ROUTES.login}/`) ||
+    pathname === PRIVATE_ROUTES.admin ||
+    pathname.startsWith(`${PRIVATE_ROUTES.admin}/`);
+
+  if (isPrivateRoute) return;
+  if (document.getElementById("hs-script-loader")) return;
+
+  const portalId = encodeURIComponent(HUBSPOT_PORTAL_ID);
+  const script = document.createElement("script");
+  script.type = "text/javascript";
+  script.id = "hs-script-loader";
+  script.async = true;
+  script.defer = true;
+  script.src = `https://js.hs-scripts.com/${portalId}.js`;
+  document.head.appendChild(script);
 }
 
 export function trackPageView(path?: string): void {

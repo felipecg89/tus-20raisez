@@ -18,7 +18,17 @@ const createLegalArticleSchema = z
   })
   .strict();
 
-const updateLegalArticleSchema = createLegalArticleSchema.partial().strict();
+const updateLegalArticleSchema = z
+  .object({
+    title: z.string().trim().min(3).max(200).optional(),
+    category: legalCategoryEnum.optional(),
+    summary: z.string().trim().max(500).optional(),
+    content: z.string().trim().min(10).max(15_000).optional(),
+    importantNotice: z.string().trim().max(500).nullable().optional(),
+    published: z.boolean().optional(),
+    order: z.coerce.number().int().min(0).max(1000).optional(),
+  })
+  .strict();
 
 export const FALLBACK_LEGAL_ARTICLES: LegalArticle[] = [
   {
