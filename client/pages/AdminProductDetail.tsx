@@ -72,6 +72,7 @@ export default function AdminProductDetail() {
   const [pendingMainPreview, setPendingMainPreview] = useState("");
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [pendingGalleryCount, setPendingGalleryCount] = useState(0);
 
   useEffect(() => {
     return () => {
@@ -227,25 +228,49 @@ export default function AdminProductDetail() {
     const trimmedCity = formData.city.trim();
     const parsedPrice = parseFloat(String(formData.price).replace(/,/g, ""));
 
-    if (!trimmedName) errors.name = "Ingresa el nombre de la propiedad";
-    if (!trimmedDesc) errors.description = "Ingresa una descripción";
-    if (!trimmedCity) errors.city = "Ingresa la ciudad";
+    if (trimmedName.length < 3) errors.name = "Ingresa un nombre de al menos 3 caracteres";
+    if (trimmedDesc.length < 5) errors.description = "Ingresa una descripción de al menos 5 caracteres";
+    if (trimmedCity.length < 2) errors.city = "Ingresa una ciudad válida (mínimo 2 caracteres)";
     if (!Number.isFinite(parsedPrice) || parsedPrice <= 0 || parsedPrice > 100_000_000) {
       errors.price = "Ingresa un precio válido mayor a 0";
+    }
+
+    if (formData.latitude.trim()) {
+      const latCheck = parseFloat(formData.latitude);
+      if (!Number.isFinite(latCheck) || latCheck < -90 || latCheck > 90) {
+        errors.latitude = "Latitud inválida (debe estar entre -90 y 90)";
+      }
+    }
+    if (formData.longitude.trim()) {
+      const lngCheck = parseFloat(formData.longitude);
+      if (!Number.isFinite(lngCheck) || lngCheck < -180 || lngCheck > 180) {
+        errors.longitude = "Longitud inválida (debe estar entre -180 y 180)";
+      }
     }
 
     if (Object.keys(errors).length > 0) {
       setFieldErrors(errors);
       const missingLabels: string[] = [];
-      if (errors.name) missingLabels.push("Nombre");
-      if (errors.description) missingLabels.push("Descripción");
-      if (errors.city) missingLabels.push("Ciudad");
-      if (errors.price) missingLabels.push("Precio");
-      const msg = `Faltan campos obligatorios (*): ${missingLabels.join(", ")}`;
+      if (errors.name) missingLabels.push("Nombre (mín. 3)");
+      if (errors.description) missingLabels.push("Descripción (mín. 5)");
+      if (errors.city) missingLabels.push("Ciudad (mín. 2)");
+      if (errors.price) missingLabels.push("Precio (> 0)");
+      if (errors.latitude) missingLabels.push("Latitud");
+      if (errors.longitude) missingLabels.push("Longitud");
+      const msg = `Revisa estos campos: ${missingLabels.join(", ")}`;
       setSaveError(msg);
       toast.error(msg);
       window.scrollTo({ top: 0, behavior: "smooth" });
       return;
+    }
+
+    if (pendingGalleryCount > 0) {
+      const proceedWithoutGallery = window.confirm(
+        `Tienes ${pendingGalleryCount} foto(s) marcada(s) en la bandeja de galería sin subir.\n\nPresiona "Cancelar" para subirlas primero, o "Aceptar" para guardar la propiedad sin ellas.`
+      );
+      if (!proceedWithoutGallery) {
+        return;
+      }
     }
 
     setFieldErrors({});
@@ -1224,6 +1249,7 @@ Soluciones:
               productId={id}
               mediaList={mediaList}
               mainImageUrl={formData.image}
+              onPendingCountChange={setPendingGalleryCount}
               onSetAsMainImage={(url) => {
                 setFormData((prev) => ({ ...prev, image: url }));
                 setImagePreview(url);

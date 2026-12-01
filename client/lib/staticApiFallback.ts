@@ -49,48 +49,99 @@ function isSafeAssetUrl(url: unknown): boolean {
   return url.startsWith("/images/") || /^https:\/\/[a-zA-Z0-9.-]+(:\d+)?\//.test(url);
 }
 
+const ALLOWED_PRODUCT_TYPES = new Set([
+  "casa",
+  "departamento",
+  "terreno",
+  "comercio",
+  "salon_fiestas",
+]);
+const ALLOWED_PRODUCT_CATEGORIES = new Set(["compra", "renta"]);
+const ALLOWED_RENTAL_PERIODS = new Set(["evento", "dia", "mensual", "anual"]);
+
 function mapProductPayloadToRow(body: any, isUpdate = false) {
+  const name = String(body.name || "").trim().slice(0, 160);
+  const description = String(body.description || "").trim().slice(0, 5000);
+  const city = String(body.city || "").trim().slice(0, 100);
   const numericPrice = Number(body.price);
+
+  if (name.length < 3) {
+    throw new Error("El nombre debe tener al menos 3 caracteres");
+  }
+  if (description.length < 5) {
+    throw new Error("La descripción debe tener al menos 5 caracteres");
+  }
+  if (city.length < 2) {
+    throw new Error("La ciudad debe tener al menos 2 caracteres");
+  }
   if (!Number.isFinite(numericPrice) || numericPrice <= 0 || numericPrice > 100_000_000) {
     throw new Error("El precio debe ser mayor a 0 y menor a 100,000,000");
+  }
+  if (!ALLOWED_PRODUCT_TYPES.has(String(body.type || ""))) {
+    throw new Error("Tipo de inmueble no permitido");
+  }
+  if (!ALLOWED_PRODUCT_CATEGORIES.has(String(body.category || ""))) {
+    throw new Error("Categoría no permitida");
   }
   if (!isSafeAssetUrl(body.image)) {
     throw new Error("La URL de imagen debe comenzar con https:// o /images/");
   }
 
+  const lat = body.latitude !== undefined && body.latitude !== null && body.latitude !== "" ? Number(body.latitude) : null;
+  const lng = body.longitude !== undefined && body.longitude !== null && body.longitude !== "" ? Number(body.longitude) : null;
+  if (lat !== null && (!Number.isFinite(lat) || lat < -90 || lat > 90)) {
+    throw new Error("La latitud debe estar entre -90 y 90");
+  }
+  if (lng !== null && (!Number.isFinite(lng) || lng < -180 || lng > 180)) {
+    throw new Error("La longitud debe estar entre -180 y 180");
+  }
+
+  const safeRentalPeriod =
+    body.rentalPeriod && ALLOWED_RENTAL_PERIODS.has(String(body.rentalPeriod))
+      ? String(body.rentalPeriod)
+      : body.category === "renta"
+        ? "mensual"
+        : null;
+
+  const clampNum = (v: unknown, max: number, integer = false) => {
+    const n = Number(v || 0);
+    if (!Number.isFinite(n) || n < 0) return 0;
+    const bounded = Math.min(n, max);
+    return integer ? Math.floor(bounded) : bounded;
+  };
+
   const row: Record<string, any> = {
-    name: String(body.name || "").trim().slice(0, 160),
-    description: String(body.description || "").trim().slice(0, 5000),
+    name,
+    description,
     price: numericPrice,
-    city: String(body.city || "").trim().slice(0, 100),
-    state: body.state ?? null,
-    postal_code: body.postalCode ?? null,
-    neighborhood: body.neighborhood ?? null,
-    address: body.address ?? null,
-    street_type: body.streetType ?? null,
-    street_name: body.streetName ?? null,
-    exterior_number: body.exteriorNumber ?? null,
-    interior_number: body.interiorNumber ?? null,
-    locality: body.locality ?? null,
-    latitude: body.latitude ? Number(body.latitude) : null,
-    longitude: body.longitude ? Number(body.longitude) : null,
+    city,
+    state: body.state ? String(body.state).trim().slice(0, 100) : null,
+    postal_code: body.postalCode ? String(body.postalCode).trim().slice(0, 15) : null,
+    neighborhood: body.neighborhood ? String(body.neighborhood).trim().slice(0, 120) : null,
+    address: body.address ? String(body.address).trim().slice(0, 240) : null,
+    street_type: body.streetType ? String(body.streetType).trim().slice(0, 50) : null,
+    street_name: body.streetName ? String(body.streetName).trim().slice(0, 140) : null,
+    exterior_number: body.exteriorNumber ? String(body.exteriorNumber).trim().slice(0, 30) : null,
+    interior_number: body.interiorNumber ? String(body.interiorNumber).trim().slice(0, 30) : null,
+    locality: body.locality ? String(body.locality).trim().slice(0, 120) : null,
+    latitude: lat,
+    longitude: lng,
     type: body.type,
     category: body.category,
     is_commercial: Boolean(body.isCommercial),
     capacity:
-      body.capacity !== undefined ? (body.capacity ? Math.max(0, Number(body.capacity)) : null) : null,
-    rental_period:
-      body.rentalPeriod !== undefined
-        ? body.rentalPeriod
-        : body.category === "renta"
-          ? "mensual"
-          : null,
+      body.capacity !== undefined && body.capacity !== null && body.capacity !== ""
+        ? clampNum(body.capacity, 100_000, true)
+        : null,
+    rental_period: safeRentalPeriod,
     main_image_url: body.image || null,
-    features: Array.isArray(body.features) ? body.features : [],
-    bedrooms: Math.max(0, Number(body.bedrooms || 0)),
-    bathrooms: Math.max(0, Number(body.bathrooms || 0)),
-    area: Math.max(0, Number(body.area || 0)),
-    floors: Math.max(0, Number(body.floors || 0)),
+    features: Array.isArray(body.features)
+      ? body.features.slice(0, 50).map((f: unknown) => String(f || "").trim().slice(0, 160)).filter(Boolean)
+      : [],
+    bedrooms: clampNum(body.bedrooms, 100, true),
+    bathrooms: clampNum(body.bathrooms, 100, false),
+    area: clampNum(body.area, 10_000_000, false),
+    floors: clampNum(body.floors, 200, true),
   };
   if (isUpdate) {
     row.updated_at = new Date().toISOString();
@@ -344,6 +395,17 @@ export async function handleStaticSupabaseApi(
     if (!productId || !Array.isArray(mediaItems) || mediaItems.length === 0) {
       return jsonResponse({ error: "Campos requeridos faltantes" }, 400);
     }
+    if (mediaItems.length > 50) {
+      return jsonResponse({ error: "Máximo 50 fotografías por operación masiva" }, 400);
+    }
+    for (const item of mediaItems) {
+      if (!item?.mediaUrl || !isSafeAssetUrl(item.mediaUrl)) {
+        return jsonResponse({ error: "Una o más URLs de imagen no están permitidas" }, 400);
+      }
+      if (item.mediaType && item.mediaType !== "image") {
+        return jsonResponse({ error: "Solo se permiten imágenes verificadas" }, 400);
+      }
+    }
     const { data: existing } = await supabase
       .from("product_media")
       .select("display_order")
@@ -354,9 +416,9 @@ export async function handleStaticSupabaseApi(
     const startOrder = (existing?.[0]?.display_order ?? -1) + 1;
     const rows = mediaItems.map((item: any, idx: number) => ({
       product_id: productId,
-      media_type: item.mediaType,
+      media_type: "image",
       media_url: item.mediaUrl,
-      storage_path: item.storagePath,
+      storage_path: item.storagePath || null,
       display_order: startOrder + idx,
     }));
 

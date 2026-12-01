@@ -32,6 +32,8 @@ interface StagedPhoto {
   detectedExt: string;
 }
 
+const MAX_STAGED_PHOTOS = 30;
+
 interface ProductMediaGalleryProps {
   productId?: string;
   mediaList: MediaFile[];
@@ -39,6 +41,7 @@ interface ProductMediaGalleryProps {
   onMediaAdded: (media: MediaFile) => void;
   onMediaRemoved: (identifier: string) => void;
   onSetAsMainImage?: (url: string) => void;
+  onPendingCountChange?: (count: number) => void;
 }
 
 export default function ProductMediaGallery({
@@ -48,6 +51,7 @@ export default function ProductMediaGallery({
   onMediaAdded,
   onMediaRemoved,
   onSetAsMainImage,
+  onPendingCountChange,
 }: ProductMediaGalleryProps) {
   const { user } = useAuth();
   const isAdmin = user?.role === "admin";
@@ -61,6 +65,10 @@ export default function ProductMediaGallery({
   stagedRef.current = stagedPhotos;
 
   useEffect(() => {
+    onPendingCountChange?.(stagedPhotos.filter((p) => p.selected).length);
+  }, [stagedPhotos, onPendingCountChange]);
+
+  useEffect(() => {
     return () => {
       stagedRef.current.forEach((item) => URL.revokeObjectURL(item.previewUrl));
     };
@@ -71,10 +79,23 @@ export default function ProductMediaGallery({
     e.target.value = "";
     if (files.length === 0) return;
 
+    const remainingSlots = MAX_STAGED_PHOTOS - stagedPhotos.length;
+    if (remainingSlots <= 0) {
+      toast.warning(`La bandeja admite hasta ${MAX_STAGED_PHOTOS} fotos por lote. Sube o limpia primero.`);
+      return;
+    }
+
+    const filesToProcess = files.slice(0, remainingSlots);
+    if (files.length > remainingSlots) {
+      toast.warning(
+        `Solo se cargaron ${remainingSlots} foto(s) (límite de ${MAX_STAGED_PHOTOS} en bandeja por lote).`
+      );
+    }
+
     const newStaged: StagedPhoto[] = [];
     const rejected: Array<{ file: string; error: string }> = [];
 
-    for (const file of files) {
+    for (const file of filesToProcess) {
       const check = await validateImageFile(file);
       if (!check.valid) {
         rejected.push({
