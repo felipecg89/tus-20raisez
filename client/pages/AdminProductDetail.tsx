@@ -16,7 +16,13 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Trash2, Upload, X, ArrowLeft, Save } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/contexts/AuthContext";
-import { uploadProductImage, bulkAddProductMediaToAPI, MediaFile } from "@/lib/uploadService";
+import {
+  uploadProductImageWithStats,
+  bulkAddProductMediaToAPI,
+  MediaFile,
+  validateImageFile,
+  formatBytes,
+} from "@/lib/uploadService";
 import { PRIVATE_ROUTES } from "@/lib/routes";
 import ProductMediaGallery from "@/components/admin/ProductMediaGallery";
 
@@ -62,6 +68,16 @@ export default function AdminProductDetail() {
     isCommercial: false,
   });
   const [imagePreview, setImagePreview] = useState("");
+  const [pendingMainFile, setPendingMainFile] = useState<File | null>(null);
+  const [pendingMainPreview, setPendingMainPreview] = useState("");
+
+  useEffect(() => {
+    return () => {
+      if (pendingMainPreview) {
+        URL.revokeObjectURL(pendingMainPreview);
+      }
+    };
+  }, [pendingMainPreview]);
 
   useEffect(() => {
     fetchProduct();
@@ -150,31 +166,55 @@ export default function AdminProductDetail() {
     }
   };
 
-  const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleSelectMainImage = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = "";
     if (!file) return;
 
-    if (!file.type.startsWith("image/")) {
-      toast.error("Por favor selecciona una imagen válida");
+    const check = await validateImageFile(file);
+    if (!check.valid) {
+      toast.error(check.error || "Archivo bloqueado: selecciona una imagen válida JPG, PNG o WebP.");
       return;
     }
 
-    if (file.size > 20 * 1024 * 1024) {
-      toast.error("La imagen original debe ser menor a 20MB");
-      return;
+    if (pendingMainPreview) {
+      URL.revokeObjectURL(pendingMainPreview);
     }
+    const localUrl = URL.createObjectURL(file);
+    setPendingMainFile(file);
+    setPendingMainPreview(localUrl);
+    toast.info("Vista previa lista. Confirma para optimizar y subir en WebP HD.");
+  };
+
+  const handleConfirmMainImageUpload = async () => {
+    if (!pendingMainFile) return;
 
     try {
       setUploading(true);
-      const url = await uploadProductImage(file);
-      setFormData((prev) => ({ ...prev, image: url }));
-      setImagePreview(url);
-      toast.success("Imagen subida correctamente");
+      const result = await uploadProductImageWithStats(pendingMainFile);
+      setFormData((prev) => ({ ...prev, image: result.url }));
+      setImagePreview(result.url);
+      if (pendingMainPreview) {
+        URL.revokeObjectURL(pendingMainPreview);
+      }
+      setPendingMainFile(null);
+      setPendingMainPreview("");
+      toast.success(
+        `Portada subida en ${result.ext.toUpperCase()} HD (${formatBytes(result.originalBytes)} → ${formatBytes(result.compressedBytes)})`
+      );
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Error al subir la imagen");
     } finally {
       setUploading(false);
     }
+  };
+
+  const handleCancelMainImagePreview = () => {
+    if (pendingMainPreview) {
+      URL.revokeObjectURL(pendingMainPreview);
+    }
+    setPendingMainFile(null);
+    setPendingMainPreview("");
   };
 
   const handleSave = async () => {
@@ -913,35 +953,78 @@ Soluciones:
             {/* Image Section */}
             <Card className="bg-slate-700 border-slate-600">
               <CardHeader>
-                <CardTitle className="text-white">Imagen Principal</CardTitle>
+                <CardTitle className="text-white">Imagen Principal (Portada)</CardTitle>
               </CardHeader>
               <CardContent className="space-y-4">
-                {imagePreview && (
-                  <div className="relative">
+                {pendingMainPreview && pendingMainFile ? (
+                  <div className="space-y-3 bg-slate-800/90 border border-amber-500/40 rounded-xl p-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-amber-300">
+                        Vista previa pendiente de subir
+                      </span>
+                      <span className="text-xs text-slate-300">
+                        {pendingMainFile.name} ({formatBytes(pendingMainFile.size)})
+                      </span>
+                    </div>
                     <img
-                      src={imagePreview}
-                      alt="Preview"
-                      className="w-full h-48 object-contain rounded-lg border border-slate-500"
+                      src={pendingMainPreview}
+                      alt="Vista previa de portada"
+                      className="w-full h-56 object-contain rounded-lg border border-amber-500/40 bg-slate-900"
                     />
+                    <div className="flex gap-2">
+                      <Button
+                        type="button"
+                        onClick={handleConfirmMainImageUpload}
+                        disabled={uploading}
+                        className="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold"
+                      >
+                        <Upload className="h-4 w-4 mr-2" />
+                        {uploading ? "Optimizando y subiendo..." : "Confirmar y Subir (WebP HD)"}
+                      </Button>
+                      <Button
+                        type="button"
+                        onClick={handleCancelMainImagePreview}
+                        disabled={uploading}
+                        className="bg-slate-600 hover:bg-slate-500 text-white"
+                      >
+                        Cancelar
+                      </Button>
+                    </div>
                   </div>
+                ) : (
+                  imagePreview && (
+                    <div className="relative">
+                      <img
+                        src={imagePreview}
+                        alt="Preview"
+                        className="w-full h-52 object-contain rounded-lg border border-slate-500 bg-slate-800/60"
+                      />
+                    </div>
+                  )
                 )}
                 <div className="flex gap-2">
                   <label className="flex-1">
                     <input
                       type="file"
-                      accept="image/*"
-                      onChange={handleImageUpload}
+                      accept="image/jpeg,image/png,image/webp"
+                      onChange={handleSelectMainImage}
                       disabled={uploading}
                       className="hidden"
                     />
                     <div className="flex items-center justify-center w-full h-10 bg-slate-600 border border-slate-500 rounded cursor-pointer hover:bg-slate-500 transition-colors">
                       <Upload className="h-4 w-4 text-slate-300 mr-2" />
                       <span className="text-sm text-slate-300">
-                        {uploading ? "Subiendo..." : "Cambiar Imagen"}
+                        {uploading
+                          ? "Subiendo..."
+                          : pendingMainFile
+                            ? "Elegir otra foto"
+                            : imagePreview
+                              ? "Cambiar Imagen Principal"
+                              : "Elegir Imagen Principal"}
                       </span>
                     </div>
                   </label>
-                  {formData.image && (
+                  {formData.image && !pendingMainFile && (
                     <button
                       type="button"
                       onClick={() => {
@@ -957,7 +1040,7 @@ Soluciones:
 
                 <Alert className="bg-blue-900/20 border-blue-500/30">
                   <AlertDescription className="text-blue-200 text-sm">
-                    📸 <strong>Formatos de Imagen:</strong> JPG, PNG, WebP | Máx 5MB | Se comprime automáticamente
+                    📸 <strong>Calidad + Ahorro:</strong> Acepta fotos originales de hasta <strong>20 MB</strong> (JPG, PNG, WebP). Se optimizan automáticamente a <strong>WebP HD (hasta 2048px, máx. 5 MB)</strong> y se bloquean archivos disfrazados por firma binaria.
                   </AlertDescription>
                 </Alert>
               </CardContent>
@@ -996,6 +1079,11 @@ Soluciones:
             <ProductMediaGallery
               productId={id}
               mediaList={mediaList}
+              mainImageUrl={formData.image}
+              onSetAsMainImage={(url) => {
+                setFormData((prev) => ({ ...prev, image: url }));
+                setImagePreview(url);
+              }}
               onMediaAdded={(media) => setMediaList((prev) => [...prev, media])}
               onMediaRemoved={(identifier) =>
                 setMediaList((prev) =>
@@ -1013,21 +1101,21 @@ Soluciones:
               </CardHeader>
               <CardContent className="space-y-3">
                 <div>
-                  <p className="text-xs font-semibold text-slate-300 mb-1">📸 Fotografías</p>
+                  <p className="text-xs font-semibold text-slate-300 mb-1">📸 Fotografías WebP HD</p>
                   <p className="text-xs text-slate-400">
-                    JPG, PNG y WebP verificados
+                    JPG, PNG y WebP verificados por firma binaria (Magic Bytes)
                   </p>
                   <p className="text-xs text-slate-500">
-                    Máx: 5 MB por archivo • Compresión HD automática (2048px)
+                    Original hasta 20 MB • Optimización automática a WebP HD (2048px, máx. 5 MB) sin metadatos EXIF
                   </p>
                 </div>
 
                 <div className="border-t border-slate-600 pt-3">
-                  <p className="text-xs font-semibold text-slate-300 mb-1">💡 Recomendaciones</p>
+                  <p className="text-xs font-semibold text-slate-300 mb-1">🛡️ Protección anti-archivos raros</p>
                   <ul className="text-xs text-slate-400 space-y-1 list-disc list-inside">
-                    <li>Usa fotografías horizontales con buena iluminación</li>
-                    <li>Sube varias fotos a la vez con "Subir Lote"</li>
-                    <li>Los cambios de galería se guardan en tiempo real</li>
+                    <li>Bloquea archivos renombrados (.php, .exe, .svg, .html, .pdf)</li>
+                    <li>Re-codifica cada foto para eliminar GPS/EXIF y código oculto</li>
+                    <li>Previsualiza y marca qué fotos subir antes de mandarlas por lote</li>
                   </ul>
                 </div>
               </CardContent>
