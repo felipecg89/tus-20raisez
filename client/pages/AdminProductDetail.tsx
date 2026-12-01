@@ -70,6 +70,8 @@ export default function AdminProductDetail() {
   const [imagePreview, setImagePreview] = useState("");
   const [pendingMainFile, setPendingMainFile] = useState<File | null>(null);
   const [pendingMainPreview, setPendingMainPreview] = useState("");
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   useEffect(() => {
     return () => {
@@ -218,53 +220,115 @@ export default function AdminProductDetail() {
   };
 
   const handleSave = async () => {
-    if (!formData.name || !formData.description || !formData.price || !formData.city) {
-      toast.error("Por favor completa todos los campos");
+    setSaveError(null);
+    const errors: Record<string, string> = {};
+    const trimmedName = formData.name.trim();
+    const trimmedDesc = formData.description.trim();
+    const trimmedCity = formData.city.trim();
+    const parsedPrice = parseFloat(String(formData.price).replace(/,/g, ""));
+
+    if (!trimmedName) errors.name = "Ingresa el nombre de la propiedad";
+    if (!trimmedDesc) errors.description = "Ingresa una descripción";
+    if (!trimmedCity) errors.city = "Ingresa la ciudad";
+    if (!Number.isFinite(parsedPrice) || parsedPrice <= 0 || parsedPrice > 100_000_000) {
+      errors.price = "Ingresa un precio válido mayor a 0";
+    }
+
+    if (Object.keys(errors).length > 0) {
+      setFieldErrors(errors);
+      const missingLabels: string[] = [];
+      if (errors.name) missingLabels.push("Nombre");
+      if (errors.description) missingLabels.push("Descripción");
+      if (errors.city) missingLabels.push("Ciudad");
+      if (errors.price) missingLabels.push("Precio");
+      const msg = `Faltan campos obligatorios (*): ${missingLabels.join(", ")}`;
+      setSaveError(msg);
+      toast.error(msg);
+      window.scrollTo({ top: 0, behavior: "smooth" });
       return;
     }
 
+    setFieldErrors({});
+
     try {
       setSaving(true);
+
+      // Si el usuario eligió portada en vista previa pero no dio clic en "Confirmar y Subir", la subimos automáticamente
+      let finalImageUrl = formData.image;
+      if (pendingMainFile) {
+        try {
+          setUploading(true);
+          const uploadedMain = await uploadProductImageWithStats(pendingMainFile);
+          finalImageUrl = uploadedMain.url;
+          setFormData((prev) => ({ ...prev, image: uploadedMain.url }));
+          setImagePreview(uploadedMain.url);
+          if (pendingMainPreview) URL.revokeObjectURL(pendingMainPreview);
+          setPendingMainFile(null);
+          setPendingMainPreview("");
+        } catch (imgErr) {
+          const imgMsg =
+            imgErr instanceof Error ? imgErr.message : "No se pudo subir la imagen principal";
+          setSaveError(`Error al subir la portada: ${imgMsg}`);
+          toast.error(`Error al subir la portada: ${imgMsg}`);
+          return;
+        } finally {
+          setUploading(false);
+        }
+      }
+
       // Build full address from components
       const fullAddress = [
-        formData.streetType.charAt(0).toUpperCase() + formData.streetType.slice(1),
+        formData.streetName &&
+          formData.streetType.charAt(0).toUpperCase() + formData.streetType.slice(1),
         formData.streetName,
         formData.exteriorNumber && `#${formData.exteriorNumber}`,
         formData.interiorNumber && `Int. ${formData.interiorNumber}`,
         formData.locality,
-        formData.city,
-        formData.state
-      ].filter(Boolean).join(", ");
+        trimmedCity,
+        formData.state,
+      ]
+        .filter(Boolean)
+        .join(", ");
+
+      const toSafeNum = (val: string, integer = false) => {
+        if (!val || !String(val).trim()) return 0;
+        const n = integer ? parseInt(val, 10) : parseFloat(val);
+        return Number.isFinite(n) && n >= 0 ? n : 0;
+      };
+
+      const parsedLat = formData.latitude ? parseFloat(formData.latitude) : undefined;
+      const parsedLng = formData.longitude ? parseFloat(formData.longitude) : undefined;
+      const parsedCapacity = formData.capacity ? parseInt(formData.capacity, 10) : undefined;
 
       const payload = {
-        name: formData.name,
-        description: formData.description,
-        price: parseFloat(formData.price),
-        city: formData.city,
-        state: formData.state,
-        postalCode: formData.postalCode,
-        neighborhood: formData.neighborhood,
-        address: fullAddress,
-        streetType: formData.streetType,
-        streetName: formData.streetName,
-        exteriorNumber: formData.exteriorNumber,
-        interiorNumber: formData.interiorNumber,
-        locality: formData.locality,
-        latitude: formData.latitude ? parseFloat(formData.latitude) : undefined,
-        longitude: formData.longitude ? parseFloat(formData.longitude) : undefined,
+        name: trimmedName,
+        description: trimmedDesc,
+        price: parsedPrice,
+        city: trimmedCity,
+        state: formData.state.trim() || undefined,
+        postalCode: formData.postalCode.trim() || undefined,
+        neighborhood: formData.neighborhood.trim() || undefined,
+        address: fullAddress || undefined,
+        streetType: formData.streetName.trim() ? formData.streetType : undefined,
+        streetName: formData.streetName.trim() || undefined,
+        exteriorNumber: formData.exteriorNumber.trim() || undefined,
+        interiorNumber: formData.interiorNumber.trim() || undefined,
+        locality: formData.locality.trim() || undefined,
+        latitude: Number.isFinite(parsedLat) ? parsedLat : undefined,
+        longitude: Number.isFinite(parsedLng) ? parsedLng : undefined,
         type: formData.type,
         category: formData.category,
-        capacity: formData.capacity ? parseInt(formData.capacity) : undefined,
-        rentalPeriod: formData.rentalPeriod,
-        image: formData.image,
+        capacity: Number.isFinite(parsedCapacity) ? parsedCapacity : undefined,
+        rentalPeriod: formData.category === "renta" ? formData.rentalPeriod : undefined,
+        image: finalImageUrl,
         features: formData.features
           .split(",")
           .map((f) => f.trim())
           .filter((f) => f),
-        bedrooms: formData.bedrooms ? parseInt(formData.bedrooms, 10) : 0,
-        bathrooms: formData.bathrooms ? parseFloat(formData.bathrooms) : 0,
-        area: formData.area ? parseFloat(formData.area) : 0,
-        floors: formData.floors ? parseInt(formData.floors, 10) : 0,
+        bedrooms: toSafeNum(formData.bedrooms, true),
+        bathrooms: toSafeNum(formData.bathrooms, false),
+        area: toSafeNum(formData.area, false),
+        floors: toSafeNum(formData.floors, true),
         isCommercial: formData.isCommercial,
       };
 
@@ -277,20 +341,31 @@ export default function AdminProductDetail() {
         body: JSON.stringify(payload),
       });
 
-      if (!response.ok) throw new Error(id === "new" ? "Error creating product" : "Error updating product");
+      if (!response.ok) {
+        const errBody = await response.json().catch(() => null);
+        const detail =
+          errBody?.error ||
+          errBody?.message ||
+          `Error HTTP ${response.status} al ${id === "new" ? "crear" : "actualizar"} la propiedad`;
+        throw new Error(detail);
+      }
 
       const savedProduct = await response.json().catch(() => null);
       if (id === "new" && savedProduct?.id && mediaList.length > 0) {
         await bulkAddProductMediaToAPI(String(savedProduct.id), mediaList).catch(() => {
-          toast.warning("Producto creado, pero revisa la galería de fotos.");
+          toast.warning("Propiedad creada, pero revisa la galería de fotos.");
         });
       }
 
-      toast.success(id === "new" ? "Producto creado correctamente" : "Producto actualizado correctamente");
+      toast.success(
+        id === "new" ? "Propiedad creada correctamente" : "Propiedad actualizada correctamente"
+      );
       navigate(PRIVATE_ROUTES.admin, { state: { tab: "products" } });
     } catch (error) {
-      console.error("Error:", error);
-      toast.error("Error al guardar el producto");
+      console.error("Error saving product:", error);
+      const message = error instanceof Error ? error.message : "Error al guardar el producto";
+      setSaveError(message);
+      toast.error(message);
     } finally {
       setSaving(false);
     }
@@ -489,10 +564,10 @@ Soluciones:
   }
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-900 to-slate-800 p-3 sm:p-6">
-      <div className="max-w-4xl mx-auto">
+    <div className="min-h-screen bg-gradient-to-br from-slate-900 to-slate-800 p-3 sm:p-5 lg:p-6">
+      <div className="max-w-[1600px] mx-auto">
         {/* Header */}
-        <div className="flex items-center justify-between mb-4 sm:mb-6">
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-4 sm:mb-6">
           <div className="flex items-center gap-3 sm:gap-4 min-w-0">
             <Button
               onClick={() => navigate(PRIVATE_ROUTES.admin)}
@@ -501,72 +576,141 @@ Soluciones:
             >
               <ArrowLeft className="h-4 w-4" />
             </Button>
-            <h1 className="text-lg sm:text-2xl md:text-3xl font-bold text-white leading-snug">
-              {id === "new" ? "Crear Nuevo Producto" : product?.name}
-            </h1>
+            <div className="min-w-0">
+              <h1 className="text-lg sm:text-2xl md:text-3xl font-bold text-white leading-snug truncate">
+                {id === "new" ? "Crear Nueva Propiedad" : product?.name}
+              </h1>
+              <p className="text-xs sm:text-sm text-slate-300">
+                Los campos marcados con <span className="text-red-400 font-bold">*</span> son obligatorios. Todos los demás son opcionales.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <Button
+              onClick={() => navigate(PRIVATE_ROUTES.admin)}
+              className="bg-slate-600 hover:bg-slate-500 text-white"
+            >
+              Cancelar
+            </Button>
+            <Button
+              onClick={handleSave}
+              disabled={saving || uploading}
+              className="bg-emerald-600 hover:bg-emerald-700 text-white font-semibold"
+            >
+              <Save className="h-4 w-4 mr-2" />
+              {saving ? "Guardando..." : id === "new" ? "Crear Propiedad" : "Guardar Cambios"}
+            </Button>
           </div>
         </div>
 
-        {/* Main Content Grid */}
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        {saveError && (
+          <Alert className="mb-5 bg-red-900/35 border-2 border-red-500/70">
+            <AlertDescription className="text-red-200 text-sm font-medium">
+              ⚠️ <strong>No se pudo guardar:</strong> {saveError}
+            </AlertDescription>
+          </Alert>
+        )}
+
+        {/* Main Content Grid — Full-width 7/5 layout */}
+        <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
           {/* Left Column - Form */}
-          <div className="lg:col-span-2 space-y-6">
+          <div className="xl:col-span-7 space-y-6">
             {/* Basic Information */}
             <Card className="bg-slate-700 border-slate-600">
-              <CardHeader>
+              <CardHeader className="pb-3">
                 <CardTitle className="text-white">Información Básica</CardTitle>
               </CardHeader>
               <CardContent className="space-y-4">
                 <div>
-                  <label className="block text-sm font-medium text-slate-300 mb-2">
-                    Nombre del Producto
+                  <label className="block text-sm font-medium text-slate-200 mb-1.5">
+                    Nombre de la Propiedad <span className="text-red-400 font-bold">*</span>
                   </label>
                   <Input
                     value={formData.name}
-                    onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                    className="bg-slate-600 border-slate-500 text-white placeholder-slate-400"
+                    onChange={(e) => {
+                      setFormData({ ...formData, name: e.target.value });
+                      if (fieldErrors.name) setFieldErrors((p) => ({ ...p, name: "" }));
+                    }}
+                    placeholder="Ej: Casa Residencial en Col. Centro, Zacatecas"
+                    className={`bg-slate-600 text-white placeholder-slate-400 ${
+                      fieldErrors.name ? "border-2 border-red-400" : "border-slate-500"
+                    }`}
                   />
+                  {fieldErrors.name && (
+                    <p className="text-xs text-red-300 mt-1">{fieldErrors.name}</p>
+                  )}
                 </div>
 
                 <div>
-                  <label className="block text-sm font-medium text-slate-300 mb-2">
-                    Descripción
+                  <label className="block text-sm font-medium text-slate-200 mb-1.5">
+                    Descripción <span className="text-red-400 font-bold">*</span>
                   </label>
                   <Textarea
                     value={formData.description}
-                    onChange={(e) => setFormData({ ...formData, description: e.target.value })}
-                    className="bg-slate-600 border-slate-500 text-white placeholder-slate-400 min-h-24"
+                    onChange={(e) => {
+                      setFormData({ ...formData, description: e.target.value });
+                      if (fieldErrors.description)
+                        setFieldErrors((p) => ({ ...p, description: "" }));
+                    }}
+                    placeholder="Describe distribución, acabados, ubicación y beneficios..."
+                    className={`bg-slate-600 text-white placeholder-slate-400 min-h-24 ${
+                      fieldErrors.description ? "border-2 border-red-400" : "border-slate-500"
+                    }`}
                   />
+                  {fieldErrors.description && (
+                    <p className="text-xs text-red-300 mt-1">{fieldErrors.description}</p>
+                  )}
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-sm font-medium text-slate-300 mb-2">
-                      Ciudad
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                  <div className="sm:col-span-2 lg:col-span-2">
+                    <label className="block text-sm font-medium text-slate-200 mb-1.5">
+                      Ciudad <span className="text-red-400 font-bold">*</span>
                     </label>
                     <Input
                       value={formData.city}
-                      onChange={(e) => setFormData({ ...formData, city: e.target.value })}
-                      className="bg-slate-600 border-slate-500 text-white placeholder-slate-400"
+                      onChange={(e) => {
+                        setFormData({ ...formData, city: e.target.value });
+                        if (fieldErrors.city) setFieldErrors((p) => ({ ...p, city: "" }));
+                      }}
+                      placeholder="Ej: Zacatecas, Guadalupe, Aguascalientes"
+                      className={`bg-slate-600 text-white placeholder-slate-400 ${
+                        fieldErrors.city ? "border-2 border-red-400" : "border-slate-500"
+                      }`}
                     />
+                    {fieldErrors.city && (
+                      <p className="text-xs text-red-300 mt-1">{fieldErrors.city}</p>
+                    )}
                   </div>
-                  <div>
-                    <label className="block text-sm font-medium text-slate-300 mb-2">
-                      Precio (USD)
+                  <div className="sm:col-span-2 lg:col-span-2">
+                    <label className="block text-sm font-medium text-slate-200 mb-1.5">
+                      Precio (USD) <span className="text-red-400 font-bold">*</span>
                     </label>
                     <Input
                       type="number"
+                      min="1"
+                      step="any"
                       value={formData.price}
-                      onChange={(e) => setFormData({ ...formData, price: e.target.value })}
-                      className="bg-slate-600 border-slate-500 text-white placeholder-slate-400"
+                      onChange={(e) => {
+                        setFormData({ ...formData, price: e.target.value });
+                        if (fieldErrors.price) setFieldErrors((p) => ({ ...p, price: "" }));
+                      }}
+                      placeholder="Ej: 145000"
+                      className={`bg-slate-600 text-white placeholder-slate-400 ${
+                        fieldErrors.price ? "border-2 border-red-400" : "border-slate-500"
+                      }`}
                     />
+                    {fieldErrors.price && (
+                      <p className="text-xs text-red-300 mt-1">{fieldErrors.price}</p>
+                    )}
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                   <div>
-                    <label className="block text-sm font-medium text-slate-300 mb-2">
-                      Tipo de Inmueble / Espacio
+                    <label className="block text-sm font-medium text-slate-200 mb-1.5">
+                      Tipo de Inmueble <span className="text-red-400 font-bold">*</span>
                     </label>
                     <Select
                       value={formData.type}
@@ -592,8 +736,8 @@ Soluciones:
                     </Select>
                   </div>
                   <div>
-                    <label className="block text-sm font-medium text-slate-300 mb-2">
-                      Categoría
+                    <label className="block text-sm font-medium text-slate-200 mb-1.5">
+                      Categoría <span className="text-red-400 font-bold">*</span>
                     </label>
                     <Select
                       value={formData.category}
@@ -607,6 +751,32 @@ Soluciones:
                       <SelectContent className="bg-slate-600 border-slate-500">
                         <SelectItem value="compra" className="text-white">Compra</SelectItem>
                         <SelectItem value="renta" className="text-white">Renta</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div>
+                    <label className="block text-sm font-medium text-slate-300 mb-1.5">
+                      Uso de Propiedad <span className="text-xs text-slate-400">(opcional)</span>
+                    </label>
+                    <Select
+                      value={formData.isCommercial ? "commercial" : "residential"}
+                      onValueChange={(value) =>
+                        setFormData({
+                          ...formData,
+                          isCommercial: value === "commercial",
+                        })
+                      }
+                    >
+                      <SelectTrigger className="bg-slate-600 border-slate-500 text-white">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent className="bg-slate-600 border-slate-500">
+                        <SelectItem value="residential" className="text-white">
+                          No Comercial
+                        </SelectItem>
+                        <SelectItem value="commercial" className="text-white">
+                          Comercial
+                        </SelectItem>
                       </SelectContent>
                     </Select>
                   </div>
@@ -652,95 +822,73 @@ Soluciones:
                   </div>
                 )}
 
-                {/* Specification fields - always visible */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-4">
-                  <div>
-                    <label className="block text-sm font-medium text-slate-300 mb-2">
-                      Recámaras
-                    </label>
-                    <Input
-                      type="number"
-                      min="0"
-                      value={formData.bedrooms}
-                      onChange={(e) => setFormData({ ...formData, bedrooms: e.target.value })}
-                      className="bg-slate-600 border-slate-500 text-white placeholder-slate-400"
-                      placeholder="Ej: 3"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-sm font-medium text-slate-300 mb-2">
-                      Baños
-                    </label>
-                    <Input
-                      type="number"
-                      min="0"
-                      value={formData.bathrooms}
-                      onChange={(e) => setFormData({ ...formData, bathrooms: e.target.value })}
-                      className="bg-slate-600 border-slate-500 text-white placeholder-slate-400"
-                      placeholder="Ej: 2"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-sm font-medium text-slate-300 mb-2">
-                      Metros Cuadrados
-                    </label>
-                    <Input
-                      type="number"
-                      min="0"
-                      value={formData.area}
-                      onChange={(e) => setFormData({ ...formData, area: e.target.value })}
-                      className="bg-slate-600 border-slate-500 text-white placeholder-slate-400"
-                      placeholder="Ej: 250"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-sm font-medium text-slate-300 mb-2">
-                      Número de Pisos
-                    </label>
-                    <Input
-                      type="number"
-                      min="0"
-                      value={formData.floors}
-                      onChange={(e) => setFormData({ ...formData, floors: e.target.value })}
-                      className="bg-slate-600 border-slate-500 text-white placeholder-slate-400"
-                      placeholder="Ej: 2"
-                    />
-                  </div>
-                </div>
-
-                {/* Property Type (Commercial/Residential) */}
-                <div className="grid grid-cols-1 gap-4 mb-4">
-                  <div>
-                    <label className="block text-sm font-medium text-slate-300 mb-2">
-                      Tipo de Propiedad
-                    </label>
-                    <Select
-                      value={formData.isCommercial ? "commercial" : "residential"}
-                      onValueChange={(value) =>
-                        setFormData({
-                          ...formData,
-                          isCommercial: value === "commercial",
-                        })
-                      }
-                    >
-                      <SelectTrigger className="bg-slate-600 border-slate-500 text-white">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent className="bg-slate-600 border-slate-500">
-                        <SelectItem value="residential" className="text-white">
-                          No Comercial
-                        </SelectItem>
-                        <SelectItem value="commercial" className="text-white">
-                          Comercial
-                        </SelectItem>
-                      </SelectContent>
-                    </Select>
+                {/* Specification fields - compact 4-column row */}
+                <div className="border-t border-slate-600 pt-4">
+                  <p className="text-sm font-semibold text-slate-200 mb-3">
+                    Especificaciones <span className="text-xs font-normal text-slate-400">(opcional)</span>
+                  </p>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                    <div>
+                      <label className="block text-xs font-medium text-slate-300 mb-1.5">
+                        Recámaras
+                      </label>
+                      <Input
+                        type="number"
+                        min="0"
+                        value={formData.bedrooms}
+                        onChange={(e) => setFormData({ ...formData, bedrooms: e.target.value })}
+                        className="bg-slate-600 border-slate-500 text-white placeholder-slate-400"
+                        placeholder="Ej: 3"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-slate-300 mb-1.5">
+                        Baños
+                      </label>
+                      <Input
+                        type="number"
+                        min="0"
+                        step="0.5"
+                        value={formData.bathrooms}
+                        onChange={(e) => setFormData({ ...formData, bathrooms: e.target.value })}
+                        className="bg-slate-600 border-slate-500 text-white placeholder-slate-400"
+                        placeholder="Ej: 2"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-slate-300 mb-1.5">
+                        Metros Cuadrados
+                      </label>
+                      <Input
+                        type="number"
+                        min="0"
+                        value={formData.area}
+                        onChange={(e) => setFormData({ ...formData, area: e.target.value })}
+                        className="bg-slate-600 border-slate-500 text-white placeholder-slate-400"
+                        placeholder="Ej: 250"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-slate-300 mb-1.5">
+                        Número de Pisos
+                      </label>
+                      <Input
+                        type="number"
+                        min="0"
+                        value={formData.floors}
+                        onChange={(e) => setFormData({ ...formData, floors: e.target.value })}
+                        className="bg-slate-600 border-slate-500 text-white placeholder-slate-400"
+                        placeholder="Ej: 2"
+                      />
+                    </div>
                   </div>
                 </div>
 
                 {/* Location Section */}
                 <div className="border-t border-slate-600 pt-4">
-                  <h3 className="text-lg font-semibold text-white mb-4">Ubicación Detallada</h3>
+                  <h3 className="text-base font-semibold text-white mb-3">
+                    Ubicación Detallada <span className="text-xs font-normal text-slate-400">(opcional)</span>
+                  </h3>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-4">
                     <div>
@@ -938,7 +1086,7 @@ Soluciones:
 
                 <div>
                   <label className="block text-sm font-medium text-slate-300 mb-2">
-                    Características (separadas por coma)
+                    Características (separadas por coma) <span className="text-xs text-slate-400">(opcional)</span>
                   </label>
                   <Textarea
                     value={formData.features}
@@ -950,26 +1098,58 @@ Soluciones:
               </CardContent>
             </Card>
 
+            {/* Action Buttons */}
+            <div className="flex flex-col-reverse sm:flex-row gap-2 sm:justify-end">
+              <Button
+                onClick={() => navigate(PRIVATE_ROUTES.admin)}
+                className="w-full sm:w-auto min-h-[44px] bg-slate-600 hover:bg-slate-500"
+              >
+                Cancelar
+              </Button>
+              {id !== "new" && isAdmin && (
+                <Button
+                  onClick={handleDelete}
+                  className="w-full sm:w-auto min-h-[44px] bg-red-600 hover:bg-red-700"
+                >
+                  <Trash2 className="h-4 w-4 mr-2" />
+                  Eliminar Propiedad
+                </Button>
+              )}
+              <Button
+                onClick={handleSave}
+                disabled={saving || uploading}
+                className="w-full sm:w-auto min-h-[44px] bg-emerald-600 hover:bg-emerald-700 font-semibold"
+              >
+                <Save className="h-4 w-4 mr-2" />
+                {saving ? "Guardando..." : id === "new" ? "Crear Propiedad" : "Guardar Cambios"}
+              </Button>
+            </div>
+          </div>
+
+          {/* Right Column - Spacious Sticky Media Panel (Cover + Gallery) */}
+          <div className="xl:col-span-5 xl:sticky xl:top-4 space-y-6">
             {/* Image Section */}
             <Card className="bg-slate-700 border-slate-600">
-              <CardHeader>
-                <CardTitle className="text-white">Imagen Principal (Portada)</CardTitle>
+              <CardHeader className="pb-3">
+                <CardTitle className="text-white text-lg">
+                  Imagen Principal (Portada) <span className="text-xs font-normal text-slate-400">(opcional)</span>
+                </CardTitle>
               </CardHeader>
               <CardContent className="space-y-4">
                 {pendingMainPreview && pendingMainFile ? (
                   <div className="space-y-3 bg-slate-800/90 border border-amber-500/40 rounded-xl p-3">
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-xs font-semibold text-amber-300">
-                        Vista previa pendiente de subir
+                        Vista previa pendiente (se subirá al confirmar o al crear)
                       </span>
-                      <span className="text-xs text-slate-300">
-                        {pendingMainFile.name} ({formatBytes(pendingMainFile.size)})
+                      <span className="text-xs text-slate-300 shrink-0">
+                        {formatBytes(pendingMainFile.size)}
                       </span>
                     </div>
                     <img
                       src={pendingMainPreview}
                       alt="Vista previa de portada"
-                      className="w-full h-56 object-contain rounded-lg border border-amber-500/40 bg-slate-900"
+                      className="w-full h-64 sm:h-72 object-contain rounded-lg border border-amber-500/40 bg-slate-950"
                     />
                     <div className="flex gap-2">
                       <Button
@@ -997,7 +1177,7 @@ Soluciones:
                       <img
                         src={imagePreview}
                         alt="Preview"
-                        className="w-full h-52 object-contain rounded-lg border border-slate-500 bg-slate-800/60"
+                        className="w-full h-64 sm:h-72 object-contain rounded-lg border border-slate-500 bg-slate-900/80"
                       />
                     </div>
                   )
@@ -1011,9 +1191,9 @@ Soluciones:
                       disabled={uploading}
                       className="hidden"
                     />
-                    <div className="flex items-center justify-center w-full h-10 bg-slate-600 border border-slate-500 rounded cursor-pointer hover:bg-slate-500 transition-colors">
-                      <Upload className="h-4 w-4 text-slate-300 mr-2" />
-                      <span className="text-sm text-slate-300">
+                    <div className="flex items-center justify-center w-full h-11 bg-slate-600 border border-slate-500 rounded-lg cursor-pointer hover:bg-slate-500 transition-colors">
+                      <Upload className="h-4 w-4 text-slate-200 mr-2" />
+                      <span className="text-sm font-medium text-slate-200">
                         {uploading
                           ? "Subiendo..."
                           : pendingMainFile
@@ -1031,51 +1211,15 @@ Soluciones:
                         setFormData({ ...formData, image: "" });
                         setImagePreview("");
                       }}
-                      className="px-3 bg-red-600 hover:bg-red-700 text-white rounded transition-colors"
+                      className="px-3 bg-red-600 hover:bg-red-700 text-white rounded-lg transition-colors"
                     >
                       <X className="h-4 w-4" />
                     </button>
                   )}
                 </div>
-
-                <Alert className="bg-blue-900/20 border-blue-500/30">
-                  <AlertDescription className="text-blue-200 text-sm">
-                    📸 <strong>Calidad + Ahorro:</strong> Acepta fotos originales de hasta <strong>20 MB</strong> (JPG, PNG, WebP). Se optimizan automáticamente a <strong>WebP HD (hasta 2048px, máx. 5 MB)</strong> y se bloquean archivos disfrazados por firma binaria.
-                  </AlertDescription>
-                </Alert>
               </CardContent>
             </Card>
 
-            {/* Action Buttons */}
-            <div className="flex flex-col-reverse sm:flex-row gap-2 sm:justify-end">
-              <Button
-                onClick={() => navigate(PRIVATE_ROUTES.admin)}
-                className="w-full sm:w-auto min-h-[44px] bg-slate-600 hover:bg-slate-500"
-              >
-                Cancelar
-              </Button>
-              {id !== "new" && isAdmin && (
-                <Button
-                  onClick={handleDelete}
-                  className="w-full sm:w-auto min-h-[44px] bg-red-600 hover:bg-red-700"
-                >
-                  <Trash2 className="h-4 w-4 mr-2" />
-                  Eliminar Producto
-                </Button>
-              )}
-              <Button
-                onClick={handleSave}
-                disabled={saving}
-                className="w-full sm:w-auto min-h-[44px] bg-emerald-600 hover:bg-emerald-700"
-              >
-                <Save className="h-4 w-4 mr-2" />
-                {saving ? "Guardando..." : id === "new" ? "Crear Producto" : "Guardar Cambios"}
-              </Button>
-            </div>
-          </div>
-
-          {/* Right Column - Media Gallery */}
-          <div>
             <ProductMediaGallery
               productId={id}
               mediaList={mediaList}
@@ -1095,29 +1239,17 @@ Soluciones:
             />
 
             {/* Format Guidelines */}
-            <Card className="bg-slate-700 border-slate-600 mt-6">
-              <CardHeader>
+            <Card className="bg-slate-700 border-slate-600">
+              <CardHeader className="pb-2">
                 <CardTitle className="text-white text-sm">Política de Archivos Seguros</CardTitle>
               </CardHeader>
-              <CardContent className="space-y-3">
-                <div>
-                  <p className="text-xs font-semibold text-slate-300 mb-1">📸 Fotografías WebP HD</p>
-                  <p className="text-xs text-slate-400">
-                    JPG, PNG y WebP verificados por firma binaria (Magic Bytes)
-                  </p>
-                  <p className="text-xs text-slate-500">
-                    Original hasta 20 MB • Optimización automática a WebP HD (2048px, máx. 5 MB) sin metadatos EXIF
-                  </p>
-                </div>
-
-                <div className="border-t border-slate-600 pt-3">
-                  <p className="text-xs font-semibold text-slate-300 mb-1">🛡️ Protección anti-archivos raros</p>
-                  <ul className="text-xs text-slate-400 space-y-1 list-disc list-inside">
-                    <li>Bloquea archivos renombrados (.php, .exe, .svg, .html, .pdf)</li>
-                    <li>Re-codifica cada foto para eliminar GPS/EXIF y código oculto</li>
-                    <li>Previsualiza y marca qué fotos subir antes de mandarlas por lote</li>
-                  </ul>
-                </div>
+              <CardContent className="space-y-2 text-xs text-slate-300">
+                <p>
+                  📸 <strong>WebP HD:</strong> Original hasta <strong>20 MB</strong> (JPG, PNG, WebP) → se comprime automáticamente hasta 2048px (máx. 5 MB) sin metadatos EXIF.
+                </p>
+                <p className="text-slate-400">
+                  🛡️ Bloquea archivos renombrados (.php, .exe, .svg, .html, .pdf) por firma binaria.
+                </p>
               </CardContent>
             </Card>
           </div>

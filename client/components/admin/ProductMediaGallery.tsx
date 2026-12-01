@@ -304,7 +304,7 @@ export default function ProductMediaGallery({
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 max-h-[380px] overflow-y-auto pr-1">
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 max-h-[540px] overflow-y-auto pr-1">
                 {stagedPhotos.map((item) => (
                   <div
                     key={item.localId}
@@ -318,7 +318,7 @@ export default function ProductMediaGallery({
                       type="button"
                       onClick={() => toggleSelectStaged(item.localId)}
                       disabled={batchUploadActive}
-                      className="block w-full aspect-square bg-slate-900 text-left focus:outline-none"
+                      className="block w-full aspect-[4/3] bg-slate-900 text-left focus:outline-none"
                     >
                       <img
                         src={item.previewUrl}
@@ -448,7 +448,7 @@ export default function ProductMediaGallery({
                   return (
                     <div key={media.id || media.path || idx} className="relative">
                       <div
-                        className={`relative w-full aspect-square bg-slate-800 rounded-xl overflow-hidden border ${
+                        className={`relative w-full aspect-[4/3] bg-slate-800 rounded-xl overflow-hidden border ${
                           isMain ? "border-amber-400 ring-2 ring-amber-400/30" : "border-slate-600"
                         }`}
                       >
